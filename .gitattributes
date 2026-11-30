@@ -1,0 +1,8 @@
+# Use LF everywhere, including on Windows. Shell scripts that run in Linux
+# containers and the sqlc check in CI both depend on this.
+* text=auto eol=lf
+
+# Never change fixture files. Import tests hash their exact bytes.
+**/testdata/** -text
+
+internal/postgres/db/*.go linguist-generated=true

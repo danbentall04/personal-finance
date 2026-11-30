@@ -1,0 +1,299 @@
+# Phase 1 Plan
+
+The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
+
+**Status: slice 1 is in progress.** Checkpoint 1.1 is built and tested locally, but CI still needs to pass on GitHub. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+
+## Overview
+
+| Slice | Result | Size | Branch |
+| --- | --- | --- | --- |
+| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` |
+| 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
+| 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
+| 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
+| 5. Dashboard | View monthly figures and data warnings | Medium | `phase-1/dashboard` |
+| 6. Finish Phase 1 | Add any other bank formats, reprocessing and final checks | Medium | `phase-1/finish` |
+
+Sizes are relative, not time estimates. Use at least one pull request per branch, and merge it before starting the next. Within a branch, make each checkpoint at least one commit, with passing tests.
+
+**Every slice is finished when:**
+
+- It works from the browser through to the database, and its "done when" checks pass.
+- Tests and CI pass, including the relevant cases from the design's [testing section](design.md#testing).
+- Logs and error messages don't contain financial data, and only synthetic data is in the repo.
+- The design, this plan and the commands in `CLAUDE.md` are up to date.
+
+## Confirmed choices for slice 1
+
+The developer confirmed these on 2026-11-30. Choices that affect how the system works are also in the design.
+
+| # | Choice | Reason |
+| --- | --- | --- |
+| A | Run PostgreSQL in Docker, and run Go and Next.js directly on Windows | Faster feedback and easier debugging. App containers can wait until deployment. |
+| B | Use Goose for SQL migrations, through a small `cmd/migrate` program | Migrations stay in plain SQL, and sqlc can read Goose files. There's no separate tool to install, and migrations use their own database user. |
+| C | Run a fixed version of sqlc through Docker, and commit the generated code | Everyone, including CI, uses the same version without installing sqlc. |
+| D | Use `net/http` without Chi, and npm for the frontend | Go's built-in router supports methods and path parameters. npm comes with Node.js. |
+| E | Use the project layout and synthetic CSV format below | Keeps the structure small, while covering the main parsing rules. |
+| F | Preview before saving, then send the file again to confirm. One invalid row rejects the whole file. | Follows the design. No unconfirmed uploads are stored, and rows can't be missed silently. |
+| G | Limit files to 5 MB and 10,000 data rows | Should be plenty for personal statements, while limiting memory use. |
+| H | Add the first real bank format at the end of slice 2 | Tests duplicate checks against a real format before building features that depend on them. |
+
+Use stable versions that work together, and fix them in the repo. PostgreSQL 18 was chosen instead of the newly released version 19, as the latest sqlc release is older than version 19. Use Node.js LTS.
+
+### Project layout
+
+```text
+cmd/
+  api/                 API server
+  migrate/             Migration command
+internal/
+  bankcsv/             CSV parsing, bank profiles and testdata/
+  config/              Settings from environment variables
+  httpapi/             Routes, request checks and JSON responses
+  imports/             Import preview and saving
+  ledger/              Accounts and transactions
+  money/               Parsing and checked calculations in pence
+  postgres/            Connections, transactions and generated sqlc code
+db/
+  init/                Database roles, created on first start
+  migrations/          Goose SQL migrations
+  queries/             SQL used by sqlc
+web/                   Next.js app
+compose.yaml           Development database
+compose.test.yaml      Temporary database server for tests
+sqlc.yaml
+```
+
+Only create a package when it's needed. Define interfaces in the package that uses them, and only when there's a real need. Don't add a general repository or service layer. Go can't use `import` as a package name because it's a keyword, so the package is called `imports`.
+
+### Synthetic CSV format
+
+This made-up format doesn't represent a real bank. Its profile is called `synthetic`, version 1.
+
+```csv
+Date,Description,Amount,Balance,Account Number
+05/01/2026,EXAMPLE EMPLOYER,2500.00,3000.00,00000000
+06/01/2026,"EXAMPLE SHOP, TOWN",-12.50,2987.50,00000000
+06/01/2026,EXAMPLE CAFE,-3.00,2984.50,00000000
+06/01/2026,EXAMPLE CAFE,-3.00,2981.50,00000000
+```
+
+- Files use UTF-8, with or without a byte order mark (BOM), and commas as separators. Headers must match exactly.
+- Dates use `DD/MM/YYYY`. Amounts are negative for money out and positive for money in.
+- Amounts must have two decimal places. Thousands separators are optional, but must be in the right place, such as `"1,234.56"`. Reject zero amounts unless a real format needs them.
+- `Balance` is saved with the source row but isn't used. `Account Number` is never saved.
+- The two identical café purchases are both genuine and must both be imported.
+
+## Slice 1: First import
+
+**Goal:** create an account, preview and save a synthetic CSV file, then view its transactions and their source rows.
+
+### 1.0 Developer setup
+
+- [ ] Install Go and Node.js LTS, then restart the terminal and Claude Code so they can find the new tools.
+- [x] Start Docker Desktop and check that `docker info` shows a server version.
+- [x] Confirm the proposals above.
+
+### 1.1 Project foundations
+
+- [x] Add `.gitattributes` before any CSV fixtures. Use LF line endings for source files, and mark `testdata/` files with `-text` so Git never changes their line endings. Otherwise, the same fixture could have a different hash on Windows and in CI.
+- [x] Add PostgreSQL to `compose.yaml`, available only on `127.0.0.1`, with a fixed version and a named volume. Document that `docker compose down -v` deletes the data.
+- [x] Add `.env.example` without real secrets. Use `godotenv` to load `.env` locally, without replacing existing environment variables.
+- [x] Create `finance_migrator`, which owns the schema, and `finance_app`, which only gets the permissions it needs. Neither should be a superuser. Document that Docker's database setup scripts only run when the volume is first created.
+- [x] Keep financial values out of PostgreSQL logs. Don't log statements, slow queries, parameters or errors, as error messages can include values. Check this by causing database errors with known values, and test the settings automatically.
+- [x] Set up the Go module, migrations, sqlc, configuration, `slog`, server timeouts, clean shutdown and a health check that includes the database. The API only listens on `127.0.0.1`.
+- [x] Add one JSON error format. Log database error codes and constraint names, not the full error, because PostgreSQL error details can include row values.
+- [x] Check `Host` on every request, and `Origin` on every request that changes data or previews an import. Don't send CORS headers.
+- [x] Set up database tests on a separate, temporary PostgreSQL server that doesn't share any data with development. Each database test creates its own database. Run migrations as `finance_migrator` and application queries as `finance_app`. Only allow cleanup of databases whose names start with `finance_test_`. Tests must fail, not be skipped, if the server isn't available.
+- [ ] Add GitHub Actions for formatting, `go vet`, tests, `govulncheck` and checking that the sqlc code is up to date. Run Go's race detector in Linux CI, as it needs extra C tools on Windows.
+
+**Done when:** a new checkout can start the database, run migrations and pass the health check by following the documented commands. Requests with the wrong `Host` or `Origin` are rejected, and CI passes.
+
+### 1.2 Accounts, from database to browser
+
+- [ ] Add accounts with a name, type (`current` or `credit_card`) and currency (`GBP` only). Add manual savings accounts in slice 4.
+- [ ] Add API routes to create and list accounts. Use database-generated `bigint` IDs, and return them as strings in JSON.
+- [ ] Create the Next.js app with strict TypeScript. Use `http://127.0.0.1:3000` everywhere, and make both the development and production servers listen only on `127.0.0.1`. Adjust the development server's origin settings if needed. `localhost` and `127.0.0.1` count as different origins.
+- [ ] Add a Next.js proxy route for browser requests, using only a fixed Go API address from the server's configuration. Limit request sizes, only forward the headers needed and pass on `Origin` unchanged. Check `Host` for both pages and API requests.
+- [ ] Let server-rendered pages read from Go directly. Don't cache financial data in Next.js, and turn off Next.js telemetry.
+- [ ] Add a page to create and list accounts, including loading, empty and error states.
+- [ ] Add frontend type checks, linting, tests and a production build to CI.
+
+**Done when:** an account created in the browser is still there after restarting the app. Automated tests check `Host` and `Origin` through Next.js and directly against Go.
+
+### 1.3 Money, dates and CSV parsing
+
+This checkpoint is plain Go code, without HTTP or a database.
+
+- [ ] Convert amount text directly to `int64` pence, and check calculations for overflow. Cover the largest and smallest allowed values.
+- [ ] Parse dates using the profile's exact format. Use `YYYY-MM-DD` in JSON and PostgreSQL `date` values, without time zone conversion.
+- [ ] Add the `synthetic` profile. Check the headers, text encoding, number of columns and row limit. Reject NUL characters, which PostgreSQL text can't store.
+- [ ] Use Go's `encoding/csv` with strict quoting. A row's number is the line where it starts in the file, so errors are still correct after blank lines or line breaks inside quotes. Go changes CRLF to LF inside quoted cells, so saved cells contain the parsed value, not the original bytes.
+- [ ] Remove excluded columns before rows reach the code that saves them.
+- [ ] Collect validation errors across the file where possible. Return up to 100, plus the total. If broken CSV syntax makes later rows unreliable, stop at that error. Errors include the row, field and reason, but never the cell value.
+- [ ] Add table-driven tests, synthetic fixtures and fuzz tests for money and CSV parsing.
+
+**Done when:** valid fixtures produce the expected rows, and invalid files return safe, useful errors. Fuzz tests haven't found any crashes.
+
+### 1.4 Import preview
+
+- [ ] Add API routes to list bank profiles and preview an import.
+- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
+- [ ] Show the number of transactions, total money in and out, first and last dates, any skipped rows and any errors. Reject files with no transactions.
+- [ ] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
+- [ ] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
+- [ ] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
+
+The preview can only check imports after the `imports` table is added, so create that table here. Add the other tables in 1.5.
+
+**Done when:** previewing a file shows the correct totals or errors and doesn't save anything.
+
+### 1.5 Confirm and save
+
+- [ ] Add the tables for source records, transactions and their source links:
+
+| Table | Main fields and rules |
+| --- | --- |
+| `imports` (from 1.4) | Account, profile and version, file hash, saved headers, first and last transaction dates, row counts and time. Each file hash is unique within an account. |
+| `source_records` | Import, row number and cells in their original order (`text[]`). Each row number is unique within an import. |
+| `transactions` | Account, date, original description, `amount_pence`, currency and time created |
+| `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
+
+- [ ] Only allow `finance_app` to read and insert imports, source records and source links, not update or delete them. Test these permissions.
+- [ ] On confirmation, check the whole file again, then do the following in one database transaction:
+  1. Lock the account row.
+  2. If this account already has the same file, return its existing import.
+  3. Check again for overlapping dates and compare the preview ID. If anything has changed, return `409` with a new preview and don't save anything.
+  4. Save the import, source records, transactions and source links.
+- [ ] Return row errors without saving anything if the file isn't valid.
+- [ ] Add API routes to list and view imports, then add confirmation and import history to the UI.
+- [ ] Test a failure at each save step, changes after the preview, repeated requests, and two imports at the same time. Include two different files with overlapping dates.
+
+**Done when:** confirming a file twice, even at the same time, creates one import. Failed imports save nothing, and both identical café purchases are kept.
+
+### 1.6 Transactions
+
+- [ ] Add a transaction list that can be filtered by account. Sort it by date and ID, newest first. Use the last date and ID from each page to load the next one, so new imports don't shift the pages.
+- [ ] Show each transaction's source import, row number, headers and saved cells. Display imported text safely, never as HTML.
+- [ ] Test moving between pages when several transactions have the same date. Also test an import being added between page requests.
+
+**Done when:** every transaction can be traced to its source row, and the saved row doesn't include the account number.
+
+### 1.7 Finish the slice
+
+- [ ] Add one automated browser test that creates an account, then previews and confirms an import and views its transactions.
+- [ ] Check the local ports, request checks, logs and database permissions.
+- [ ] Start from an empty database and follow the setup instructions exactly as written.
+- [ ] Update the docs, review the full set of changes, then open a pull request.
+
+**Slice 1 is done when:** all its checks pass and a new checkout works using only the documented commands. **Don't import real data yet.** Until real data is imported in slice 2, the development database only contains synthetic data and can be reset.
+
+## Slice 2: Overlapping imports and first real bank
+
+**Before starting:** answer questions 1, 3 and 5 in the [design](design.md#open-questions). We need the first bank's column headings, date formats, amount signs, transaction IDs and pending transaction details. Describe the format without sharing real rows.
+
+### 2A. Duplicate checks
+
+- [ ] Create versioned fingerprints and occurrence numbers for transactions without reliable IDs. Store them separately from transactions, so each transaction can have more than one. If the user matches a changed row to an existing transaction, save the new fingerprint too, so the same row can be matched in later imports.
+- [ ] Only add external ID matching if the chosen bank provides reliable IDs.
+- [ ] Write the matching rules as a Go function that doesn't access the database. Each existing transaction can only match one row per file. Ask the user to review unclear matches. Test the function with many different combinations and file orders.
+- [ ] Update the preview with new transactions, existing matches and possible duplicates. Let the user mark possible duplicates as the same or different.
+- [ ] Include these choices in the confirmation. Lock the account, then run all the checks again before saving. Include the file's results and proposed matches in the preview ID, and check that each choice is valid for that preview.
+- [ ] Add confirmed coverage periods and show any gaps between them. Keep them separate from the first and last transaction dates, which are still needed for split-day checks.
+- [ ] Remove the overlapping-date limit only after all duplicate tests pass.
+
+**Done when:** every duplicate case in the design passes its tests, including split days, changed descriptions and simultaneous imports. Confirmed matches still work in later imports, and repeated imports don't add duplicates.
+
+### 2B. First real bank format
+
+- [ ] Add a profile for the bank, and test it using synthetic files that match its format.
+- [ ] Before importing real data, check that the disk storing Docker's data is encrypted. Make an encrypted database backup outside the repo, then restore it to a separate database and check it.
+- [ ] Stop resetting the development database once it contains real data. Use new migrations for every change, and make a backup before running them. Automated tests must never use this database.
+- [ ] Import real statements locally, including overlapping exports. Compare transaction counts and totals with the bank. Keep real statements, results and screenshots out of the repo and AI chats.
+
+**Done when:** the real imports match the bank's records, overlapping files work correctly, and the database can be restored from a backup. If there's a problem, fix it before slice 3 and test it using made-up data.
+
+## Slice 3: Categories
+
+**Before starting:** answer question 6. Also decide whether to calculate categories each time or save the results. The current suggestion is to save each result and its reason in a separate table that can be rebuilt, which makes filtering simpler.
+
+- [ ] Add a small set of income and spending categories.
+- [ ] Clean up merchant names consistently, while keeping the original descriptions.
+- [ ] Add built-in and user rules, using the order, money direction and tie rules in the design.
+- [ ] Let the user correct one transaction or preview a rule for all matching ones. Show why each category was chosen.
+- [ ] Update categories after each import. If this fails, keep the import, show that categories are out of date and let the user try again.
+- [ ] Add transaction filters for category and uncategorised transactions.
+
+**Done when:** rebuilding categories always gives the same result and keeps the user's corrections. Refunds aren't treated as income just because the merchant matches.
+
+## Slice 4: Transfers
+
+**Before starting:** answer questions 7 and 11, and list the accounts that will be imported. **Only build the parts those accounts need.** If any are deferred, update the Phase 1 scope in the design.
+
+### 4A. Savings transfers
+
+- [ ] Add manual savings accounts, and let the user edit account names. Don't allow statement imports into manual accounts. Balances and interest rates are part of Phase 2.
+- [ ] Let the user mark deposits and withdrawals, choose the savings account and undo their choices.
+- [ ] If confirmed in question 11, add savings transfer rules with previews, reasons and conflict checks. User choices always take priority.
+
+### 4B. Transfers between imported accounts
+
+Only needed if at least two accounts will be imported.
+
+- [ ] Suggest, confirm, reject and undo matches. Use database checks to make sure each transaction can only be in one confirmed transfer, even if there are simultaneous requests.
+- [ ] Support transfers where the other account hasn't been imported, then link the other side if it's imported later.
+
+### 4C. Credit card payments
+
+Only needed if payments to a credit card appear in an imported account, even if the card itself won't be imported.
+
+- [ ] Support cards with full, partial or no imported purchase history, using the rules in the design.
+- [ ] When older card history is added, show earlier payments that need to be reviewed again.
+
+**Done when:** confirmed transfers don't count as income or spending, and choices can be undone. No money is counted twice, and transfers stay correct after more imports. Card payments and purchases follow the design's rules, with any uncertainty shown to the user.
+
+## Slice 5: Dashboard
+
+**Before starting:** answer question 8 and confirm the monthly figure definitions. Use the reporting date agreed in question 3.
+
+- [ ] Create a small set of synthetic transactions covering several months, then calculate the expected results by hand. Include refunds, savings withdrawals, missing data, zero income and negative figures.
+- [ ] Build the monthly calculations in Go and test them against those results. Use consistent database data for each report, so an import can't change part of it. Agree how to round the share of income saved.
+- [ ] Add income, spending, unclassified money in, total saved, moved to savings, left over, share of income saved and category totals. Include the breakdown for each savings account.
+- [ ] Show why a month is incomplete or needs review, including coverage gaps and out-of-date categories or transfer suggestions.
+- [ ] Link every total to the transactions used to calculate it, using the same filters and rules.
+- [ ] Start with clear figures and tables. Only add charts if they make the data easier to understand.
+
+**Done when:** every figure matches the results calculated by hand, every total matches its linked transactions, and **total saved = moved to savings + left over** in every test. Incomplete months are never shown as complete.
+
+## Slice 6: Finish Phase 1
+
+- [ ] Add profiles for any other banks needed, one pull request at a time. Repeat the slice 2B checks for each one.
+- [ ] Add a local reprocessing command that uses saved source rows. By default, it only previews changes without saving them. Saving requires confirmation and must stop if the data has changed since the preview. Show changes only in the terminal, not in logs.
+- [ ] Use one database transaction for reprocessing, and lock the affected accounts. Keep transaction IDs, category corrections and transfer decisions. Don't change source records. Record the profile and matching versions used, and handle fingerprint version changes safely.
+- [ ] Test reprocessing after a profile change, and check that a failure doesn't save partial changes. If a change affects a confirmed transfer, ask the user to review it instead of silently keeping or removing it.
+- [ ] Back up the database, then run through the full process using real data locally. Check the results against the bank and the dashboard.
+- [ ] Review the design's security and testing sections, then fix any gaps.
+
+**Done when:** all the Phase 1 completion requirements in the [design](design.md#build-order) are met.
+
+## Decisions needed
+
+| Before | Decide or provide |
+| --- | --- |
+| Slice 1 | Nothing. A–H are confirmed. |
+| Slice 2 | First bank's CSV format, reporting date and duplicate matching (questions 1, 3 and 5) |
+| Slice 3 | Categories, built-in rules and how results are stored (question 6) |
+| Slice 4 | Accounts to import, transfer matching, card payments and savings rules (questions 7 and 11) |
+| Slice 5 | Accounts included in reports (question 8), monthly definitions and percentage rounding |
+| Slice 6 | Any other bank formats |
+
+## Main risks
+
+| Risk | How we'll reduce it |
+| --- | --- |
+| Transactions are missed or duplicated | Reject invalid files, review unclear matches, use database checks and compare totals with the bank |
+| The real CSV format doesn't suit the design | Describe the format before slice 2 and test it before slice 3 |
+| Real data is exposed or lost | Use synthetic test data, keep financial data out of logs, encrypt storage and backups, and test restoring them |
+| Totals look right but are wrong | Compare reports with results calculated by hand, link totals to transactions and show incomplete data |
+| Slice 1 grows too large | Finish each checkpoint before starting the next, and move extra features to later slices |

@@ -1,0 +1,19 @@
+# Temporary database server for automated tests, separate from development.
+# It has its own project name, port and in-memory storage, so tests and cleanup
+# can't affect development data. These passwords aren't secrets.
+name: personal-finance-test
+
+services:
+  postgres:
+    extends:
+      file: db/postgres.base.yaml
+      service: postgres
+    environment:
+      POSTGRES_DB: finance
+      POSTGRES_PASSWORD: test-only
+      FINANCE_MIGRATOR_PASSWORD: test-only
+      FINANCE_APP_PASSWORD: test-only
+    ports:
+      - "127.0.0.1:5433:5432"
+    tmpfs:
+      - /var/lib/postgresql

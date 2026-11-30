@@ -1,2 +1,87 @@
 # personal-finance
-Build a personal financial application that connects to bank transaction data and learns the user's spending and cash flow.  Do NOT simply recreate Mint/Monzo/YNAB.  The goal is a personal financial forecasting and decision engine
+
+A personal financial forecasting and decision engine. It uses bank transactions to learn about spending and cash flow, and isn't meant to be another Mint, Monzo or YNAB.
+
+See the [brief](docs/brief.md), [design](docs/design.md) and [Phase 1 plan](docs/phase-1-plan.md) for more details.
+
+**Only use synthetic data for now.** Don't import real bank data until the checks in slice 2B of the plan are finished.
+
+## Set up
+
+You need Go (the version in `go.mod` or newer) and Docker Desktop, which must be running. Run all commands in PowerShell from the repo folder.
+
+1. Create `.env` with random passwords. This won't replace an existing file:
+
+   ```powershell
+   if (Test-Path .env) { Write-Warning ".env already exists, so it wasn't changed." } else { Get-Content .env.example | ForEach-Object { if ($_ -match '_PASSWORD=$') { $_ + [guid]::NewGuid().ToString('N') } else { $_ } } | Set-Content .env -Encoding ascii }
+   ```
+
+2. Start the database and run the migrations:
+
+   ```powershell
+   docker compose up -d --wait
+   go run ./cmd/migrate up
+   ```
+
+3. Start the API. Press Ctrl+C to stop it:
+
+   ```powershell
+   go run ./cmd/api
+   ```
+
+4. In another terminal, check that it's working. This should return `{"status":"ok"}`:
+
+   ```powershell
+   curl.exe http://127.0.0.1:8080/api/health
+   ```
+
+Use `127.0.0.1`, not `localhost`. The API rejects any other host.
+
+## Development database
+
+| Task | Command |
+| --- | --- |
+| Start | `docker compose up -d --wait` |
+| Stop and keep the data | `docker compose down` |
+| Show migration status | `go run ./cmd/migrate status` |
+| Run new migrations | `go run ./cmd/migrate up` |
+
+> [!WARNING]
+> `docker compose down -v` **permanently deletes the development database**. Only use it while the database contains nothing but synthetic data.
+
+Docker only runs `db/init/` when it creates the database volume. If you change a password in `.env` later, the database will still use the old one. Either change the password in PostgreSQL too or, if there's only synthetic data, delete the volume and set it up again.
+
+There's no rollback command because it could delete data. To fix a migration that has already been applied, add a new one.
+
+## Tests and checks
+
+Tests use a separate, temporary database server on port 5433. It doesn't share any data with the development database. Each database test creates its own database and deletes it afterwards. If the server isn't running, these tests fail.
+
+```powershell
+docker compose -f compose.test.yaml up -d --wait
+go test ./...
+```
+
+To stop the test server and delete its data, run `docker compose -f compose.test.yaml down`.
+
+Before pushing, also run:
+
+```powershell
+gofmt -l .
+go mod tidy -diff
+go vet ./...
+docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 diff
+go tool govulncheck ./...
+```
+
+`gofmt -l .` lists any files that need formatting, so it shouldn't show anything. CI runs all these checks and the tests on every push. It also uses Go's race detector, which needs extra C tools on Windows.
+
+## Database changes
+
+Add migrations to `db/migrations/` and queries to `db/queries/`. Each migration must give `finance_app` only the permissions it needs. Then update the generated Go code and commit it:
+
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 generate
+```
+
+Don't edit the files in `internal/postgres/db/` yourself, as sqlc will replace them.
