@@ -1,12 +1,14 @@
 # If you prefer the allow list template instead of the deny list, see community template:
 # https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
+
+# --- Go ---
 # Binaries for programs and plugins
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
+/bin/
 
 # Test binary, built with `go test -c`
 *.test
@@ -26,9 +28,81 @@ profile.cov
 go.work
 go.work.sum
 
-# env file
+# --- Secrets ---
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# --- Financial data: never commit real data ---
+/data/
+/imports/
+/uploads/
+
+# Bank statement exports
+*.[cC][sS][vV]
+*.[oO][fF][xX]
+*.[qQ][fF][xX]
+*.[qQ][iI][fF]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[pP][dD][fF]
+
+# Synthetic CSV test fixtures are allowed
+!**/testdata/**/*.csv
+
+# Database dumps and backups (*.sql is not ignored: migrations and sqlc need it)
+/backups/
+*.dump
+*.backup
+*.sql.gz
+
+# --- Next.js / TypeScript ---
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# --- Terraform (commit .terraform.lock.hcl) ---
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+*.tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# --- Local files ---
+/tmp/
+*.log
+docker-compose.override.yml
+compose.override.yml
 
 # Editor/IDE
-# .idea/
-# .vscode/
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Claude Code personal settings
+CLAUDE.local.md
+.claude/settings.local.json
