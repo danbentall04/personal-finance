@@ -292,6 +292,22 @@ The rules in `CLAUDE.md` always apply. Phase 1 also needs to:
 - Run database tests on a separate, temporary PostgreSQL server that doesn't share any data with development.
 - Use only synthetic data during development. Before importing real data, check that the local disk and any backups are encrypted, and that restoring a backup works.
 
+### Real data
+
+Real financial data has its own database, separate from development and tests:
+
+| Database | Contains | Can be reset? | Backed up? |
+| --- | --- | --- | --- |
+| Development | Synthetic data only | Yes, at any time | No |
+| Tests | Temporary synthetic data | Deleted when the server stops | No |
+| Real data | The developer's real finances | **Never** | Yes, encrypted, with restores tested |
+
+- Each has its own Docker Compose project, volume, port and passwords. Commands for one, such as `docker compose down -v`, can't affect the others.
+- The real-data database has a separate settings file that Git ignores. The app uses development settings unless the real-data settings are chosen.
+- Test migrations against the development database first. Make a backup before running them against the real-data database.
+- Automated tests never connect to the real-data database. Claude doesn't connect to it or change it without the developer's approval.
+- A deployed server would replace the real-data database on this computer, but the same rules would apply.
+
 Localhost-only access doesn't replace authentication. Strong authentication is required before the app is available from anywhere else.
 
 ## Testing

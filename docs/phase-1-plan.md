@@ -214,11 +214,17 @@ The preview can only check imports after the `imports` table is added, so create
 ### 2B. First real bank format
 
 - [ ] Add a profile for the bank, and test it using synthetic files that match its format.
-- [ ] Before importing real data, check that the disk storing Docker's data is encrypted. Make an encrypted database backup outside the repo, then restore it to a separate database and check it.
-- [ ] Stop resetting the development database once it contains real data. Use new migrations for every change, and make a backup before running them. Automated tests must never use this database.
-- [ ] Import real statements locally, including overlapping exports. Compare transaction counts and totals with the bank. Keep real statements, results and screenshots out of the repo and AI chats.
+- [ ] Add a separate database for real data, so development work can never change or delete it. See [real data](design.md#real-data) in the design:
+  - Add `compose.live.yaml` with its own project name, `personal-finance-live`. It uses the same PostgreSQL settings as development, but has its own volume, port and passwords.
+  - Add a way to choose the settings file, so the API and migrations can use real-data settings from a separate file, such as `.env.live`, that Git ignores. Development stays the default.
+  - Show a clear "Real data" label in the frontend when it uses the real-data database, so the two can't be confused.
+- [ ] Add a backup script for the real-data database. It exports the database with `pg_dump`, encrypts the backup and stores it outside the repo and Docker. It must not leave an unencrypted copy behind.
+- [ ] Add a restore check. Restore a backup into a temporary database, compare its row counts with the real-data database, then delete it.
+- [ ] Before importing real data, check that the disk storing Docker's data is encrypted. Then make a backup and check that it can be restored.
+- [ ] Document how to use real data in the README, including how to run migrations, make backups and restore them. Add rules to `CLAUDE.md` so Claude never connects to or changes the real-data database without the developer's approval.
+- [ ] Import real statements into the real-data database, including overlapping exports. Compare transaction counts and totals with the bank. Keep real statements, results and screenshots out of the repo and AI chats.
 
-**Done when:** the real imports match the bank's records, overlapping files work correctly, and the database can be restored from a backup. If there's a problem, fix it before slice 3 and test it using made-up data.
+**Done when:** real data is only in the real-data database, and resetting the development database doesn't affect it. The real imports match the bank's records, overlapping files work correctly, and a backup has been restored and checked. If there's a problem, fix it before slice 3 and test it using made-up data.
 
 ## Slice 3: Categories
 
@@ -300,6 +306,6 @@ Only needed if payments to a credit card appear in an imported account, even if 
 | --- | --- |
 | Transactions are missed or duplicated | Reject invalid files, review unclear matches, use database checks and compare totals with the bank |
 | The real CSV format doesn't suit the design | Describe the format before slice 2 and test it before slice 3 |
-| Real data is exposed or lost | Use synthetic test data, keep financial data out of logs, encrypt storage and backups, and test restoring them |
+| Real data is exposed or lost | Use synthetic test data, keep financial data out of logs, encrypt storage and backups, and test restoring them. Keep real data in its own database, separate from development and tests. |
 | Totals look right but are wrong | Compare reports with results calculated by hand, link totals to transactions and show incomplete data |
 | Slice 1 grows too large | Finish each checkpoint before starting the next, and move extra features to later slices |
