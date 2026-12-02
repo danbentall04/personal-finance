@@ -1,0 +1,328 @@
+# Rails to Go and PostgreSQL
+
+A learning guide that compares this project's Go and PostgreSQL code with the Ruby on Rails and MySQL tools you already know. Where possible, it uses examples from this repo, so you can see how each one is used.
+
+Labels show which parts are in the code:
+
+- **Used:** used in the code now
+- **1.x:** planned for that checkpoint in the [Phase 1 plan](phase-1-plan.md)
+- **Later:** expected in a later slice or phase
+
+Comparisons are approximate. Where the tools work differently, the notes explain how.
+
+## The main differences
+
+| Rails habit | What changes here |
+| --- | --- |
+| Rails decides where code goes and how it connects | Go has no framework. `main` creates everything and passes it where it's needed, so you can follow the flow by reading the code. |
+| Active Record models handle data, validation and saving | Plain structs hold data. SQL is written in `.sql` files, and sqlc turns it into Go functions. |
+| Exceptions are raised and rescued further up | Functions return errors, and you check them straight away. `if err != nil` is normal Go. |
+| Methods are added at runtime | Go doesn't add methods at runtime. If an IDE can't find where something is defined, it's probably generated code. |
+| Rails migrations are written in Ruby | Migrations are plain SQL, and PostgreSQL can run them inside a transaction. |
+| MySQL often accepts values that are slightly wrong | PostgreSQL rejects invalid values and is case-sensitive by default. |
+
+## Project structure
+
+| Rails | This project | Notes |
+| --- | --- | --- |
+| `bin/rails server` | [`cmd/api/main.go`](../cmd/api/main.go) | **Used.** Each folder in `cmd/` builds a separate program. |
+| `bin/rails db:migrate` | [`cmd/migrate/main.go`](../cmd/migrate/main.go) | **Used.** Only supports `up` and `status`. |
+| `app/controllers` | [`internal/httpapi`](../internal/httpapi) | **Used.** Handles HTTP only. Business logic lives in other packages. |
+| `app/models` | `internal/ledger`, `internal/imports` and others | **1.2–1.5.** These are organised by area, not by type of code. |
+| `app/services`, `lib/` | Other packages in `internal/` | Go has no separate service layer. Each package has its own purpose. |
+| `config/` | [`internal/config`](../internal/config/config.go) and `.env` | **Used.** Reads environment variables. |
+| `db/migrate/` | [`db/migrations/`](../db/migrations) | **Used.** |
+| `db/schema.rb` | No equivalent | sqlc reads the migrations to understand the schema. PostgreSQL can describe the current tables. |
+| `spec/` or `test/` | `*_test.go` files next to the code | **Used.** Tests are in the same package. |
+| `spec/fixtures/files` | `testdata/` folders | **1.3.** Go's build tools skip folders called `testdata`. |
+| `Gemfile` and `Gemfile.lock` | [`go.mod`](../go.mod) and `go.sum` | **Used.** `go.sum` contains checksums, not exact versions. Exact versions are in `go.mod`. |
+| `config/database.yml` | `DATABASE_URL` in `.env` | **Used.** |
+
+`internal/` is a Go rule, not just a naming convention: other Go projects can't import packages inside it.
+
+## Ruby to Go
+
+| Ruby | Go | Notes |
+| --- | --- | --- |
+| `class Account` | `type Account struct { ... }` | Structs only hold data. Methods are defined separately. |
+| `def balance` | `func (a Account) Balance() int64` | `(a Account)` is the receiver, like `self`. A pointer receiver, `(a *Account)`, can change the struct. |
+| `attr_reader`, `public`, `private` | Names starting with a capital letter are exported | `Addr` can be used from other packages, but `loopback` can't. See [`config.go`](../internal/config/config.go). |
+| Duck typing | Interfaces | **Used.** Types don't declare which interfaces they implement. Any type with the right methods works, which Go checks when compiling. |
+| `include SomeModule` | Embedding a type in a struct | **Used.** `statusRecorder` embeds `http.ResponseWriter` to get its methods. See [`middleware.go`](../internal/httpapi/middleware.go). |
+| `raise` / `rescue` | Return an `error` and check it | **Used.** Go has `panic`, but it's only for bugs. The API recovers from panics so it can return a JSON error. |
+| `rescue SomeError => e` | `errors.As(err, &target)` | **Used.** Checks the error and any errors wrapped inside it. See [`errors.go`](../internal/postgres/errors.go). |
+| `raise Wrapper` with `cause` | `fmt.Errorf("save: %w", err)` | **Used.** `%w` wraps an error so `errors.Is` and `errors.As` can still find it. |
+| `ensure` | `defer` | **Used.** Runs when the function returns, not when a block ends. |
+| `nil` | `nil` and zero values | Unset strings are `""`, numbers are `0` and booleans are `false`, rather than `nil`. |
+| Hash with symbol keys | Struct, or `map[string]T` | Use a struct when the fields are known, which also lets Go check them. |
+| Blocks and lambdas | Function values and closures | **Used.** Middleware takes a handler and returns a new one. |
+| `Thread.new` | `go fn()` | **Used.** Goroutines are much cheaper than threads. `main.go` runs the server in one. |
+| `Queue` between threads | Channels | **Used.** `serveErr` in `main.go` passes the server's error back to `main`. |
+| `BigDecimal` for money | `int64` pence | **Used** from 1.3. See [decision 0002](decisions/0002-store-money-as-whole-pence.md). |
+| `Time.zone`, `Date` | `time.Time`, PostgreSQL `date` | **1.3.** A Go `time.Time` always has a time zone, so statement dates need care. |
+
+### Errors
+
+Ruby raises an error and handles it somewhere further up:
+
+```ruby
+def health
+  Database.check!
+  render json: { status: "ok" }
+rescue Database::Error => e
+  Rails.logger.error(e.message)
+  render json: { error: "unavailable" }, status: :service_unavailable
+end
+```
+
+Go returns errors as values, and the caller deals with them straight away. This is a simplified version of [`api.go`](../internal/httpapi/api.go):
+
+```go
+if _, err := a.health.HealthCheck(ctx); err != nil {
+	a.logger.ErrorContext(ctx, "health check failed", postgres.ErrorAttr(err))
+	writeError(w, http.StatusServiceUnavailable, "database_unavailable", "The database is unavailable.")
+	return
+}
+writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+```
+
+This also shows a difference from Rails: logging `e.message` isn't safe here because database errors can include values from rows, such as transaction descriptions. `postgres.ErrorAttr` only logs the error code and constraint name.
+
+## HTTP
+
+| Rails | Go | Notes |
+| --- | --- | --- |
+| Puma | `http.Server` | **Used.** The server is built into Go's standard library. |
+| `config/routes.rb` | `mux.HandleFunc("GET /api/health", ...)` | **Used.** The method and path are in one pattern. |
+| `params[:id]` | `r.PathValue("id")` | **1.5.** Comes from patterns like `GET /api/imports/{id}`. |
+| Query string `params` | `r.URL.Query().Get("account_id")` | **1.6.** |
+| JSON request `params` | `json.NewDecoder(r.Body).Decode(&req)` | **1.2.** Decodes into a struct, ignoring fields it doesn't have. There are no strong parameters, so the struct decides what's accepted. |
+| `render json:` | `writeJSON` | **Used.** See [`respond.go`](../internal/httpapi/respond.go). |
+| Controller action | A function that takes `w http.ResponseWriter` and `r *http.Request` | **Used.** |
+| `before_action`, Rack middleware | A function that wraps a handler | **Used.** See `requireHost` and `requireOrigin`. |
+| `rescue_from` | `writeError`, and `recoverPanics` for panics | **Used.** All errors use the same JSON format. |
+| `config.hosts` | `requireHost` | **Used.** Both reject unexpected `Host` headers. |
+| `protect_from_forgery` | `requireOrigin` | **Used.** Rails checks a CSRF token. This checks the `Origin` header, as the API has no sessions. |
+| Rack::Timeout | `context.Context` with a timeout | **Used.** A request's context is cancelled when it times out or the client disconnects. Passing it on stops database queries too. |
+| `Rails.logger` | `log/slog` | **Used.** Logs are structured data, not text with values inserted. |
+| `filter_parameters` | Only logging known-safe values | **Used.** Request logs include the route pattern, but not the URL. |
+
+### Middleware
+
+Rails runs code before an action like this:
+
+```ruby
+before_action :check_origin
+
+def check_origin
+  head :forbidden unless request.origin == ALLOWED_ORIGIN
+end
+```
+
+Go middleware is a function that receives the next handler and returns a new one. This is a simplified version of [`middleware.go`](../internal/httpapi/middleware.go):
+
+```go
+func requireOrigin(origin string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Origin") != origin {
+			writeError(w, http.StatusForbidden, "invalid_origin", "This origin isn't allowed.")
+			return // Like halting a before_action
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+```
+
+The real version also allows `GET` and `HEAD`, and checks for multiple `Origin` headers. `protect` in [`api.go`](../internal/httpapi/api.go) wraps the handlers in order. The last wrapper added runs first.
+
+## Database access
+
+| Active Record | This project | Notes |
+| --- | --- | --- |
+| Active Record models | SQL in [`db/queries/`](../db/queries), with Go code generated by sqlc | **Used.** You write the SQL, and sqlc creates typed Go functions. |
+| `Account.find(id)` | `queries.GetAccount(ctx, id)` | **1.2.** sqlc creates this method from a named query. |
+| `find_by_sql` | Every query | sqlc checks the SQL against the schema when generating code. |
+| Validations | Go code and database constraints | **1.2.** Constraints still apply if code is wrong or two requests run at once. |
+| `ActiveRecord::Base.transaction` | `pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { ... })` | **1.5.** Returning an error rolls back. `queries.WithTx(tx)` runs queries inside the transaction. |
+| `account.lock!` | `SELECT ... FOR UPDATE` | **1.5.** Used to stop simultaneous imports. |
+| Connection pool | `pgxpool.Pool` | **Used.** See [`postgres.go`](../internal/postgres/postgres.go). |
+| `has_many`, `includes` | `JOIN`s in SQL | There are no associations, so N+1 queries only happen if you write a query inside a loop. |
+| Callbacks | Code you call directly | Saving data never runs hidden code. |
+| `rails db:rollback` | No equivalent | Rollbacks could delete financial data, so fix mistakes with a new migration. |
+| Transactional fixtures | A temporary database for each test | **Used.** See [`postgrestest.go`](../internal/postgres/postgrestest/postgrestest.go). Rollbacks can't test simultaneous imports or saved data. |
+
+### Queries
+
+Active Record writes the SQL for you:
+
+```ruby
+Account.where(id: id).pick(:name)
+```
+
+With sqlc, you write SQL in [`db/queries/`](../db/queries), and a comment names the function and how many rows it returns. **1.2** will add queries like this:
+
+```sql
+-- name: GetAccount :one
+SELECT id, name, type, currency FROM accounts WHERE id = $1;
+```
+
+Then generate the Go code:
+
+```powershell
+docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 generate
+```
+
+This creates a method like `queries.GetAccount(ctx, id)`, which returns a typed struct and an error. If the SQL refers to a missing column, generation fails, so you find the mistake before running the app. [`health.sql.go`](../internal/postgres/db/health.sql.go) shows what sqlc generates.
+
+### Migrations
+
+A Rails migration:
+
+```ruby
+class CreateAccounts < ActiveRecord::Migration[8.0]
+  def change
+    create_table :accounts do |t|
+      t.string :name, null: false
+      t.timestamps
+    end
+  end
+end
+```
+
+The Goose version, which **1.2** will add, uses plain SQL:
+
+```sql
+-- +goose Up
+CREATE TABLE accounts (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name text NOT NULL CHECK (name <> ''),
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+GRANT SELECT, INSERT ON accounts TO finance_app;
+```
+
+- Every table needs a `GRANT` for `finance_app`, or the app can't use it. Rails apps usually connect as a user who can do anything.
+- There's no `updated_at` unless we add it. PostgreSQL won't update it automatically, unlike MySQL's `ON UPDATE CURRENT_TIMESTAMP`.
+- [`00001_permissions.sql`](../db/migrations/00001_permissions.sql) removes PostgreSQL's default access. That's why each table needs its own `GRANT`.
+
+## MySQL to PostgreSQL
+
+### Data types
+
+| MySQL | PostgreSQL | Notes |
+| --- | --- | --- |
+| `INT AUTO_INCREMENT` | `bigint GENERATED ALWAYS AS IDENTITY` | **1.2.** `ALWAYS` stops IDs being set by hand. Avoid `serial`, the older approach. |
+| `VARCHAR(255)` | `text` | Both perform the same in PostgreSQL. Use a `CHECK` constraint if you need a maximum length. |
+| `DECIMAL(10,2)` | `numeric(10,2)` | This project uses `bigint` pence instead. |
+| `TINYINT(1)` | `boolean` | |
+| `DATETIME` / `TIMESTAMP` | `timestamptz` | **1.2.** Stores a point in time, and shows it in the session's time zone. Avoid `timestamp` without a time zone. |
+| `DATE` | `date` | **1.3.** Used for statement dates. |
+| `ENUM(...)` | `text` with a `CHECK` constraint | **1.2.** Easier to change than PostgreSQL's `ENUM` types. |
+| `JSON` | `jsonb` | Use `jsonb`, which stores data in a format that can be indexed. |
+| No equivalent | Arrays, such as `text[]` | **1.5.** Used to store each CSV row's cells in order. |
+| `BINARY(32)` | `bytea` | Useful for storing SHA-256 hashes. |
+
+### SQL
+
+| MySQL | PostgreSQL | Notes |
+| --- | --- | --- |
+| `` `table` `` | `"table"` | Usually you don't need quotes. Unquoted names are lowercase. |
+| `INSERT ... ON DUPLICATE KEY UPDATE` | `INSERT ... ON CONFLICT (...) DO UPDATE` or `DO NOTHING` | You choose which constraint causes the conflict. |
+| `LAST_INSERT_ID()` | `INSERT ... RETURNING id` | **1.2.** `RETURNING` works with `INSERT`, `UPDATE` and `DELETE`. |
+| `?` placeholders | `$1`, `$2` | **Used.** |
+| `IFNULL` | `COALESCE` | `COALESCE` also works in MySQL. |
+| `GROUP_CONCAT` | `string_agg` or `array_agg` | |
+| Case-insensitive comparisons by default | Case-sensitive comparisons | `'Tesco' = 'TESCO'` is false. Use `lower()` or `ILIKE` if needed. This matters when matching merchant names. |
+| Silently changes invalid values without strict mode | Rejects invalid values | For example, PostgreSQL never stores `0000-00-00` as a date. |
+| Most schema changes commit automatically | Schema changes can be inside a transaction | A failed migration doesn't leave half its changes applied. |
+| Error numbers, such as `1062` | SQLSTATE codes, such as `23505` | **Used.** `23505` means a unique constraint failed. `ErrorAttr` logs these codes. |
+| `EXPLAIN` | `EXPLAIN ANALYZE` | `ANALYZE` actually runs the query. Wrap it in a transaction and roll back if it changes data. |
+| `SELECT ... FOR UPDATE` | The same | **1.5.** |
+
+### Databases, schemas and users
+
+| MySQL | PostgreSQL | Notes |
+| --- | --- | --- |
+| Database | Database, which contains schemas | A MySQL database is similar to a PostgreSQL schema. This project only uses the `public` schema. |
+| `'user'@'host'` | Role | Roles can log in, hold permissions and belong to other roles. `pg_hba.conf` controls where they can connect from. |
+| `GRANT ... ON db.*` | Separate grants for the database, schema and tables | **Used.** `finance_app` needs `CONNECT`, `USAGE` on the schema and access to each table. |
+| `root` | `postgres` superuser | Only used to set up the server and tests. |
+| `utf8mb4` | `UTF8` | PostgreSQL's UTF-8 supports all characters, including emoji. |
+
+### Command-line tools
+
+Open `psql` in the development database:
+
+```powershell
+docker compose exec postgres psql -U finance_migrator -d finance
+```
+
+This connects without a password because it runs inside the container. Once you've imported real data, be careful running queries that change it.
+
+| MySQL | psql | Does |
+| --- | --- | --- |
+| `SHOW DATABASES;` | `\l` | Lists databases |
+| `USE finance;` | `\c finance` | Connects to a database |
+| `SHOW TABLES;` | `\dt` | Lists tables |
+| `DESCRIBE accounts;` | `\d accounts` | Shows a table's columns, indexes and constraints |
+| `SELECT user FROM mysql.user;` | `\du` | Lists roles |
+| `SHOW GRANTS FOR ...;` | `\dp accounts` | Shows a table's permissions |
+| `\G` at the end of a query | `\x` before a query | Shows each column on its own line |
+| `exit` | `\q` | Quits |
+
+Type `\?` to see all psql commands.
+
+## Testing
+
+| RSpec or Minitest | Go | Notes |
+| --- | --- | --- |
+| `describe` / `context` | `t.Run("name", ...)` | **Used.** Creates subtests. |
+| Several `it` examples with different inputs | Table-driven tests | **Used.** See `TestLoadAPI` in [`config_test.go`](../internal/config/config_test.go). Each row is one case. |
+| `let`, `before` | Plain helper functions | **Used.** `t.Helper()` makes failures point to the line in the test. |
+| `after` | `t.Cleanup(fn)` | **Used.** Cleanup functions run in reverse order. |
+| `expect(x).to eq(y)` | `if got != want { t.Errorf(...) }` | **Used.** Go doesn't need an assertion library. |
+| Request specs | `httptest.NewRecorder()` and `httptest.NewRequest()` | **Used.** See [`api_test.go`](../internal/httpapi/api_test.go). These run without a real server. |
+| FactoryBot | Plain helper functions | **1.2.** |
+| `bundle exec rspec` | `go test ./...` | **Used.** `-run TestName` runs matching tests only. |
+| `parallel_tests` | `t.Parallel()` | **Used.** Each database test uses its own database, so tests can run together. |
+| No equivalent | Fuzz tests | **1.3.** Go generates inputs to find crashes in the CSV and money parsers. |
+| No equivalent | `go test -race` | **Used** in CI. Finds goroutines changing the same data without synchronisation. |
+
+## Tools
+
+| Ruby | Go | Notes |
+| --- | --- | --- |
+| `bundle install` | `go mod download` | Usually not needed, because `go build` and `go test` download dependencies automatically. |
+| `bundle add` | `go get module@version` | |
+| `bundle exec tool` | `go tool govulncheck` | **Used.** `go.mod` fixes the tool's version. |
+| `bundle audit` | `go tool govulncheck ./...` | **Used.** Focuses on vulnerabilities in code the project actually calls. |
+| RuboCop formatting | `gofmt` | **Used.** There's one standard style, with no settings. |
+| RuboCop checks | `go vet` | **Used.** Finds likely bugs, such as incorrect `Printf` arguments. |
+| `rails console` | No equivalent | Use tests, `psql` or a small program in `cmd/`. |
+| Deploying Ruby code and gems | `go build` | Builds one executable that includes its dependencies. |
+
+## Common surprises
+
+1. **Unused imports and variables don't compile.** Go reports them as errors.
+2. **`defer` runs when the function returns.** A `defer` inside a loop only runs after the whole loop, not at the end of each iteration.
+3. **A nil map can't be written to.** Create one with `make(map[string]int)`.
+4. **When `main` returns, the program exits.** It doesn't wait for other goroutines to finish, so `main.go` waits for the server to shut down first.
+5. **Interface values can be non-nil when their contents are nil.** If a function returns an `error`, return `nil` directly rather than a nil pointer of a specific error type.
+6. **Pass `context.Context` as the first argument.** Using the request's context lets Go stop database work when the request is cancelled.
+7. **PostgreSQL compares text case-sensitively.** MySQL's default settings don't.
+8. **Use `$1` placeholders in PostgreSQL.** MySQL uses `?`.
+9. **Without `ORDER BY`, PostgreSQL returns rows in any order.** MySQL often returns them in primary key order, so code can accidentally rely on that.
+
+## Further reading
+
+- [A Tour of Go](https://go.dev/tour/): an interactive introduction to the language
+- [Effective Go](https://go.dev/doc/effective_go): how to write idiomatic Go
+- [Go by Example](https://gobyexample.com/): short, practical examples
+- [PostgreSQL documentation](https://www.postgresql.org/docs/18/): the version used here
+- [sqlc documentation](https://docs.sqlc.dev/)
+- [pgx documentation](https://pkg.go.dev/github.com/jackc/pgx/v5)
+
+## Updating this guide
+
+When a slice adds a Go or PostgreSQL concept that has a useful Rails or MySQL equivalent, add it here. Once that part is built, change its label to **Used** and link to the code.

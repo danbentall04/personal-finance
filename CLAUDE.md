@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoint 1.1 (project foundations) is built and tested locally, but CI still needs to pass on GitHub. Checkpoint 1.2 (accounts) is next. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoint 1.1 (project foundations) is finished. Checkpoint 1.2 (accounts) is next. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
@@ -39,6 +39,7 @@ Read these when they're relevant, not at the start of every session:
 - [docs/brief.md](docs/brief.md): the full product vision, with feature details and examples. Read it when planning a feature or phase.
 - [docs/design.md](docs/design.md): the current design, build order and open questions. Read the relevant sections before planning or building a feature, and before changing imports, the data model, categorisation, transfers, reporting or the API.
 - [docs/phase-1-plan.md](docs/phase-1-plan.md): Phase 1 tasks, checkpoints and "done when" checks. Read the current slice before working on it. Only tick off tasks once they're finished and checked, and don't start the next slice without the developer's agreement.
+- [docs/rails-to-go.md](docs/rails-to-go.md): a learning guide comparing this project's Go and PostgreSQL code with Rails and MySQL. When a change adds a concept with a useful Rails or MySQL equivalent, add it to the guide or update its label. Use repo links and only include accurate comparisons.
 - [docs/decisions/](docs/decisions/README.md): the reasons behind important decisions. Check these before changing a major design choice, and follow the README when adding one.
 
 **Proposals in the design aren't final.** Before building a slice, confirm its proposals and open questions with the developer. If a change affects the design, update `docs/design.md` as part of the same change.

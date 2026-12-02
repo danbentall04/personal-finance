@@ -2,7 +2,7 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoint 1.1 is built and tested locally, but CI still needs to pass on GitHub. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoint 1.1 is finished, and CI passes on GitHub. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
@@ -106,7 +106,7 @@ Date,Description,Amount,Balance,Account Number
 - [x] Add one JSON error format. Log database error codes and constraint names, not the full error, because PostgreSQL error details can include row values.
 - [x] Check `Host` on every request, and `Origin` on every request that changes data or previews an import. Don't send CORS headers.
 - [x] Set up database tests on a separate, temporary PostgreSQL server that doesn't share any data with development. Each database test creates its own database. Run migrations as `finance_migrator` and application queries as `finance_app`. Only allow cleanup of databases whose names start with `finance_test_`. Tests must fail, not be skipped, if the server isn't available.
-- [ ] Add GitHub Actions for formatting, `go vet`, tests, `govulncheck` and checking that the sqlc code is up to date. Run Go's race detector in Linux CI, as it needs extra C tools on Windows.
+- [x] Add GitHub Actions for formatting, `go vet`, tests, `govulncheck` and checking that the sqlc code is up to date. Run Go's race detector in Linux CI, as it needs extra C tools on Windows.
 
 **Done when:** a new checkout can start the database, run migrations and pass the health check by following the documented commands. Requests with the wrong `Host` or `Origin` are rejected, and CI passes.
 
