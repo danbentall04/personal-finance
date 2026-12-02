@@ -116,8 +116,9 @@ See [decision 0002](decisions/0002-store-money-as-whole-pence.md) for the reason
 
 ### Dates
 
-- Store statement dates as PostgreSQL `date` values, with no time zone conversion.
-- Each bank profile sets its exact date format. Never guess whether a date is day-first or month-first.
+- Store statement dates as PostgreSQL `date` values, with no time zone conversion. In Go, use `civil.Date`, which has no time or time zone.
+- Each bank profile sets its exact date format. Never guess whether a date is day-first or month-first. Reject dates that don't exactly match the format, such as `5/1/2026` for `DD/MM/YYYY`.
+- Reject dates before 1990 or after 2099, as they're almost certainly a format mistake.
 - If an export has both transaction and posting dates, keep both. Monthly reports must always use the same one ([question 3](#open-questions)).
 
 ## CSV import

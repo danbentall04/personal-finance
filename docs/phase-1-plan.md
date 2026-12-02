@@ -2,7 +2,7 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1 and 1.2 are finished. Checkpoint 1.3 is built and tested locally, but still needs CI to pass. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is next. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
@@ -139,14 +139,17 @@ This checkpoint is plain Go code, without HTTP or a database.
 
 ### 1.4 Import preview
 
-- [ ] Add API routes to list bank profiles and preview an import.
-- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
-- [ ] Show the number of transactions, total money in and out, first and last dates, any skipped rows and any errors. Reject files with no transactions.
+- [ ] Add a list of supported profiles to `bankcsv`, which only contains `synthetic` for now. Add API routes to list profiles and preview an import.
+- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. The Next.js proxy currently has one 64 KB limit (`maxBodyBytes` in `web/src/lib/api-proxy.ts`), so give only the upload routes a higher limit. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
+- [ ] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
+- [ ] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
 - [ ] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
 - [ ] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
 - [ ] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
 
 The preview can only check imports after the `imports` table is added, so create that table here. Add the other tables in 1.5.
+
+`bankcsv` can't skip rows yet, and the synthetic format doesn't need to. When a real bank format has rows to skip, such as totals, add that feature and show how many were skipped in the preview.
 
 **Done when:** previewing a file shows the correct totals or errors and doesn't save anything.
 
@@ -161,6 +164,8 @@ The preview can only check imports after the `imports` table is added, so create
 | `transactions` | Account, date, original description, `amount_pence`, currency and time created |
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
+- [ ] Save `civil.Date` values as PostgreSQL `date` values, using a sqlc type override or conversion functions. Test that dates stay the same when the computer or database uses another time zone.
+- [ ] Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
 - [ ] Only allow `finance_app` to read and insert imports, source records and source links, not update or delete them. Test these permissions.
 - [ ] On confirmation, check the whole file again, then do the following in one database transaction:
   1. Lock the account row.

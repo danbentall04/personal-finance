@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) and 1.2 (accounts) are finished. Checkpoint 1.3 (money, dates and CSV parsing) is built on the `phase-1/csv-parsing` branch, but still needs CI to pass. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations), 1.2 (accounts) and 1.3 (money, dates and CSV parsing) are finished. Checkpoint 1.4 (import preview) is next. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
