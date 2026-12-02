@@ -2,13 +2,13 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoint 1.1 is finished. Checkpoint 1.2 is built and tested locally, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1 and 1.2 are finished. Checkpoint 1.3 is built and tested locally, but still needs CI to pass. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
-| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), then one branch per checkpoint |
+| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), then one branch per checkpoint |
 | 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
 | 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
 | 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
@@ -49,6 +49,7 @@ cmd/
   migrate/             Migration command
 internal/
   bankcsv/             CSV parsing, bank profiles and testdata/
+  civil/               Dates without a time or time zone
   config/              Settings from environment variables
   httpapi/             Routes, request checks and JSON responses
   imports/             Import preview and saving
@@ -118,7 +119,7 @@ Date,Description,Amount,Balance,Account Number
 - [x] Add a Next.js proxy route for browser requests, using only a fixed Go API address from the server's configuration. Limit request sizes, only forward the headers needed and pass on `Origin` unchanged. Check `Host` for both pages and API requests. `proxy.ts` checks pages, and the Route Handler checks API requests, because `proxy.ts` would store request bodies in memory and silently cut off large ones.
 - [x] Let server-rendered pages read from Go directly. Don't cache financial data in Next.js, and turn off Next.js telemetry. Cache Components is on, so nothing is cached unless it uses `"use cache"`, which financial data never does.
 - [x] Add a page to create and list accounts, including loading, empty and error states.
-- [ ] Add frontend type checks, linting, tests and a production build to CI.
+- [x] Add frontend type checks, linting, tests and a production build to CI.
 
 **Done when:** an account created in the browser is still there after restarting the app. Automated tests check `Host` and `Origin` through Next.js and directly against Go.
 
@@ -126,13 +127,13 @@ Date,Description,Amount,Balance,Account Number
 
 This checkpoint is plain Go code, without HTTP or a database.
 
-- [ ] Convert amount text directly to `int64` pence, and check calculations for overflow. Cover the largest and smallest allowed values.
-- [ ] Parse dates using the profile's exact format. Use `YYYY-MM-DD` in JSON and PostgreSQL `date` values, without time zone conversion.
-- [ ] Add the `synthetic` profile. Check the headers, text encoding, number of columns and row limit. Reject NUL characters, which PostgreSQL text can't store.
-- [ ] Use Go's `encoding/csv` with strict quoting. A row's number is the line where it starts in the file, so errors are still correct after blank lines or line breaks inside quotes. Go changes CRLF to LF inside quoted cells, so saved cells contain the parsed value, not the original bytes.
-- [ ] Remove excluded columns before rows reach the code that saves them.
-- [ ] Collect validation errors across the file where possible. Return up to 100, plus the total. If broken CSV syntax makes later rows unreliable, stop at that error. Errors include the row, field and reason, but never the cell value.
-- [ ] Add table-driven tests, synthetic fixtures and fuzz tests for money and CSV parsing.
+- [x] Convert amount text directly to `int64` pence, and check calculations for overflow. Cover the largest and smallest allowed values.
+- [x] Parse dates using the profile's exact format. Use `YYYY-MM-DD` in JSON. `civil.Date` stores dates without a time or time zone, so they can't change day when converted. Saving them as PostgreSQL `date` values is part of 1.5.
+- [x] Add the `synthetic` profile. Check the headers, text encoding, number of columns and row limit. Reject NUL characters, which PostgreSQL text can't store. Dates must be between 1990 and 2099, as anything else is almost certainly a format mistake.
+- [x] Use Go's `encoding/csv` with strict quoting. A row's number is the line where it starts in the file, so errors are still correct after blank lines or line breaks inside quotes. Go changes CRLF to LF inside quoted cells, so saved cells contain the parsed value, not the original bytes.
+- [x] Remove excluded columns before rows reach the code that saves them.
+- [x] Collect validation errors across the file where possible. Return up to 100, plus the total. If broken CSV syntax makes later rows unreliable, stop at that error. Errors include the row, field and reason, but never the cell value.
+- [x] Add table-driven tests, synthetic fixtures and fuzz tests for money and CSV parsing.
 
 **Done when:** valid fixtures produce the expected rows, and invalid files return safe, useful errors. Fuzz tests haven't found any crashes.
 

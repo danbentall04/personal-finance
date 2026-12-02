@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoint 1.1 (project foundations) is finished. Checkpoint 1.2 (accounts) is built on the `phase-1/accounts` branch, but CI and a check in the browser haven't been done yet. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) and 1.2 (accounts) are finished. Checkpoint 1.3 (money, dates and CSV parsing) is built on the `phase-1/csv-parsing` branch, but still needs CI to pass. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
@@ -23,6 +23,7 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 | Start the test database server (needed for tests) | `docker compose -f compose.test.yaml up -d --wait` |
 | Run all Go tests | `go test ./...` |
 | Run one Go test | `go test ./internal/httpapi -run TestOriginCheck` |
+| Fuzz a parser | `go test ./internal/bankcsv -run '^$' -fuzz '^FuzzParse$' -fuzztime 60s` (also `FuzzParseDecimal` in `internal/money`) |
 | Check Go code | `gofmt -l .`, `go vet ./...`, `go mod tidy -diff` and `go tool govulncheck ./...` |
 | Check the frontend (from `web/`) | `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` |
 | Update sqlc code | `docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 generate` (use `diff` to only check it) |
@@ -32,6 +33,10 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 - Each migration must give `finance_app` only the permissions it needs. Test application queries using `postgrestest.New(t).App`, so missing permissions cause the test to fail.
 - Log database errors using `postgres.ErrorAttr`, never directly. Return API errors using `writeError`.
 - `GET` and `HEAD` handlers must never change data, as they skip the `Origin` check.
+- Use `money.Pence` for amounts and `money.Add` to add them, never plain `+`. Use `civil.Date` for statement dates, not `time.Time`.
+- Errors and `bankcsv.Problem` reasons must never include values from imported files.
+- Only put synthetic CSV files in `testdata/`. Create fixtures with exact bytes, for example with `printf`, as tests depend on their line endings and BOM.
+- If fuzzing finds a failure, Go saves the input in `testdata/fuzz/`. Fix the bug, then commit that file so the test keeps checking it.
 - Use `127.0.0.1`, not `localhost`.
 - When starting servers for testing, stop only their own process IDs. Never stop processes by name, such as `node.exe`, as that can stop Claude Code and the developer's other programs.
 
