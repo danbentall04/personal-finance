@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/danbentall04/personal-finance/internal/ledger"
 	"github.com/danbentall04/personal-finance/internal/postgres"
 )
 
@@ -26,19 +27,23 @@ type Config struct {
 	FrontendOrigin string
 	Logger         *slog.Logger
 	Health         healthChecker
+	Ledger         *ledger.Ledger
 }
 
 type api struct {
 	logger *slog.Logger
 	health healthChecker
+	ledger *ledger.Ledger
 }
 
 // New returns the API's HTTP handler.
 func New(cfg Config) http.Handler {
-	a := &api{logger: cfg.Logger, health: cfg.Health}
+	a := &api{logger: cfg.Logger, health: cfg.Health, ledger: cfg.Ledger}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", a.getHealth)
+	mux.HandleFunc("GET /api/accounts", a.listAccounts)
+	mux.HandleFunc("POST /api/accounts", a.createAccount)
 
 	return protect(cfg, jsonErrors(mux))
 }

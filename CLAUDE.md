@@ -8,21 +8,23 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoint 1.1 (project foundations) is finished. Checkpoint 1.2 (accounts) is next. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoint 1.1 (project foundations) is finished. Checkpoint 1.2 (accounts) is built on the `phase-1/accounts` branch, but CI and a check in the browser haven't been done yet. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
-Run these in PowerShell from the repo root. See [README.md](README.md) for first-time setup.
+Run these in PowerShell from the repo root, or from `web/` for frontend commands. See [README.md](README.md) for first-time setup.
 
 | Task | Command |
 | --- | --- |
 | Start the development database | `docker compose up -d --wait` |
 | Run or check migrations | `go run ./cmd/migrate up` or `go run ./cmd/migrate status` |
 | Start the API | `go run ./cmd/api` |
+| Start the frontend (from `web/`) | `npm.cmd run dev`, or `npm.cmd run build` then `npm.cmd start` |
 | Start the test database server (needed for tests) | `docker compose -f compose.test.yaml up -d --wait` |
-| Run all tests | `go test ./...` |
-| Run one test | `go test ./internal/httpapi -run TestOriginCheck` |
-| Check code | `gofmt -l .`, `go vet ./...`, `go mod tidy -diff` and `go tool govulncheck ./...` |
+| Run all Go tests | `go test ./...` |
+| Run one Go test | `go test ./internal/httpapi -run TestOriginCheck` |
+| Check Go code | `gofmt -l .`, `go vet ./...`, `go mod tidy -diff` and `go tool govulncheck ./...` |
+| Check the frontend (from `web/`) | `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` |
 | Update sqlc code | `docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 generate` (use `diff` to only check it) |
 
 - **Never run `docker compose down -v` without the developer's approval.** It deletes the development database.
@@ -31,6 +33,18 @@ Run these in PowerShell from the repo root. See [README.md](README.md) for first
 - Log database errors using `postgres.ErrorAttr`, never directly. Return API errors using `writeError`.
 - `GET` and `HEAD` handlers must never change data, as they skip the `Origin` check.
 - Use `127.0.0.1`, not `localhost`.
+- When starting servers for testing, stop only their own process IDs. Never stop processes by name, such as `node.exe`, as that can stop Claude Code and the developer's other programs.
+
+### Frontend
+
+- **Before writing Next.js code, read [web/AGENTS.md](web/AGENTS.md) and the relevant guide in `web/node_modules/next/dist/docs/`.** This Next.js version differs from older versions, such as Middleware being renamed to `proxy.ts`.
+- Next.js only displays data and forwards requests. Calculations, validation and database access belong in Go.
+- The browser must only call `/api/...` on Next.js, never Go directly. Server Components call Go using [`api-server.ts`](web/src/lib/api-server.ts), which must not be imported by browser code.
+- Never use `"use cache"` or other Next.js caching for financial data. Load live data inside `<Suspense>`.
+- `proxy.ts` must not run for `/api/...`. Next.js would store request bodies in memory and silently cut off large uploads. The API Route Handler does the same checks itself.
+- Check data from the API before using it, as [`accounts.ts`](web/src/lib/accounts.ts) does. Treat API IDs and amounts as strings, never JavaScript numbers.
+- Put request checks and other logic in `web/src/lib/` as plain TypeScript, so `node:test` can test it without Next.js. Import other `lib/` files with their `.ts` extension.
+- Before adding a frontend package, check whether it's really needed. Avoid versions released in the last few days.
 
 ## Documentation
 

@@ -8,7 +8,7 @@ See the [brief](docs/brief.md), [design](docs/design.md) and [Phase 1 plan](docs
 
 ## Set up
 
-You need Go (the version in `go.mod` or newer) and Docker Desktop, which must be running. Run all commands in PowerShell from the repo folder.
+You need Go (the version in `go.mod` or newer), Node.js 26 or newer, and Docker Desktop, which must be running. Run all commands in PowerShell from the repo folder unless a step says otherwise.
 
 1. Create `.env` with random passwords. This won't replace an existing file:
 
@@ -29,13 +29,19 @@ You need Go (the version in `go.mod` or newer) and Docker Desktop, which must be
    go run ./cmd/api
    ```
 
-4. In another terminal, check that it's working. This should return `{"status":"ok"}`:
+4. In another terminal, install the frontend packages and start it:
 
    ```powershell
-   curl.exe http://127.0.0.1:8080/api/health
+   cd web
+   npm.cmd ci
+   npm.cmd run dev
    ```
 
-Use `127.0.0.1`, not `localhost`. The API rejects any other host.
+5. Open <http://127.0.0.1:3000>.
+
+Use `127.0.0.1`, not `localhost`. The API and frontend both reject any other host. PowerShell can block `npm` itself, so these commands use `npm.cmd`.
+
+The frontend's `npm` scripts turn off Next.js telemetry before running. To run a production build instead of the development server, use `npm.cmd run build`, then `npm.cmd start`.
 
 ## Development database
 
@@ -54,6 +60,8 @@ Docker only runs `db/init/` when it creates the database volume. If you change a
 There's no rollback command because it could delete data. To fix a migration that has already been applied, add a new one.
 
 ## Tests and checks
+
+### Backend
 
 Tests use a separate, temporary database server on port 5433. It doesn't share any data with the development database. Each database test creates its own database and deletes it afterwards. If the server isn't running, these tests fail.
 
@@ -74,7 +82,20 @@ docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 diff
 go tool govulncheck ./...
 ```
 
-`gofmt -l .` lists any files that need formatting, so it shouldn't show anything. CI runs all these checks and the tests on every push. It also uses Go's race detector, which needs extra C tools on Windows.
+`gofmt -l .` lists any files that need formatting, so it shouldn't show anything.
+
+### Frontend
+
+Run these from `web/`. The tests don't need the API or database:
+
+```powershell
+npm.cmd test
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd run build
+```
+
+CI runs all these checks and tests on every push. It also uses Go's race detector, which needs extra C tools on Windows, and checks the frontend's packages for known vulnerabilities.
 
 ## Database changes
 
