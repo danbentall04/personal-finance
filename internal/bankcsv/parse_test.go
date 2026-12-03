@@ -243,11 +243,31 @@ func TestRowsDontShareCells(t *testing.T) {
 	}
 }
 
-func TestProfilesAreValid(t *testing.T) {
-	for _, p := range []Profile{Synthetic} {
-		if p.Name == "" || p.Version < 1 {
-			t.Errorf("%s: missing name or version", p.Name)
+func TestLookupProfile(t *testing.T) {
+	if p, ok := LookupProfile("synthetic"); !ok || p.Name != "synthetic" {
+		t.Errorf("LookupProfile(synthetic) = %v, %t", p.Name, ok)
+	}
+	for _, name := range []string{"", "Synthetic", "unknown"} {
+		if _, ok := LookupProfile(name); ok {
+			t.Errorf("LookupProfile(%q) found a profile", name)
 		}
+	}
+	Profiles()[0].Name = "changed"
+	if _, ok := LookupProfile("synthetic"); !ok {
+		t.Error("changing the result of Profiles() changed the list")
+	}
+}
+
+func TestProfilesAreValid(t *testing.T) {
+	names := map[string]bool{}
+	for _, p := range Profiles() {
+		if p.Name == "" || p.Label == "" || p.Version < 1 {
+			t.Errorf("%s: missing name, label or version", p.Name)
+		}
+		if names[p.Name] {
+			t.Errorf("duplicate profile name %q", p.Name)
+		}
+		names[p.Name] = true
 		seen := map[string]bool{}
 		for _, h := range p.Header {
 			if seen[h] {

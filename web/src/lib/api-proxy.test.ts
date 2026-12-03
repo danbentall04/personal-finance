@@ -6,7 +6,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, beforeEach, describe, test } from "node:test";
 
-import { forwardToApi, maxBodyBytes } from "./api-proxy.ts";
+import { bodyLimit, forwardToApi, maxBodyBytes, maxUploadBytes } from "./api-proxy.ts";
 import type { Settings } from "./settings.ts";
 
 const appOrigin = "http://127.0.0.1:3000";
@@ -147,6 +147,35 @@ describe("forwardToApi", () => {
   test("rejects bodies over the limit", async () => {
     const body = "x".repeat(maxBodyBytes + 1);
     await assertError(await forwardToApi(postAccount({ origin: appOrigin }, body), settings), 413, "request_too_large");
+  });
+
+  test("allows larger bodies only for uploads", async () => {
+    assert.equal(bodyLimit("/api/imports/preview"), maxUploadBytes);
+    assert.equal(bodyLimit("/api/accounts"), maxBodyBytes);
+    assert.equal(bodyLimit("/api/imports/preview/"), maxBodyBytes);
+
+    // Just over the normal limit: rejected for accounts, forwarded for uploads.
+    const body = "x".repeat(maxBodyBytes + 1);
+    await assertError(await forwardToApi(postAccount({ origin: appOrigin }, body), settings), 413, "request_too_large");
+
+    const upload = apiRequest("/api/imports/preview", {
+      method: "POST",
+      headers: { origin: appOrigin, "content-type": "text/plain", "content-length": String(body.length) },
+      body,
+    });
+    const response = await forwardToApi(upload, settings);
+    assert.equal(response.status, 200);
+    assert.equal(received[0]?.body.length, body.length);
+  });
+
+  test("rejects uploads over the upload limit", async () => {
+    const body = "x".repeat(maxUploadBytes + 1);
+    const upload = apiRequest("/api/imports/preview", {
+      method: "POST",
+      headers: { origin: appOrigin, "content-type": "text/plain", "content-length": String(body.length) },
+      body,
+    });
+    await assertError(await forwardToApi(upload, settings), 413, "request_too_large");
   });
 
   test("rejects a body larger than its stated length", async () => {

@@ -2,13 +2,13 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is next. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is built and tested locally, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
-| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), then one branch per checkpoint |
+| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), `phase-1/import-preview` (1.4), then one branch per checkpoint |
 | 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
 | 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
 | 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
@@ -139,13 +139,13 @@ This checkpoint is plain Go code, without HTTP or a database.
 
 ### 1.4 Import preview
 
-- [ ] Add a list of supported profiles to `bankcsv`, which only contains `synthetic` for now. Add API routes to list profiles and preview an import.
-- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. The Next.js proxy currently has one 64 KB limit (`maxBodyBytes` in `web/src/lib/api-proxy.ts`), so give only the upload routes a higher limit. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
-- [ ] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
-- [ ] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
-- [ ] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
-- [ ] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
-- [ ] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
+- [x] Add a list of supported profiles to `bankcsv`, which only contains `synthetic` for now. Add API routes to list profiles and preview an import.
+- [x] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. The Next.js proxy currently has one 64 KB limit (`maxBodyBytes` in `web/src/lib/api-proxy.ts`), so give only the upload routes a higher limit. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
+- [x] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
+- [x] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
+- [x] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
+- [x] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
+- [x] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
 
 The preview can only check imports after the `imports` table is added, so create that table here. Add the other tables in 1.5.
 
@@ -164,7 +164,7 @@ The preview can only check imports after the `imports` table is added, so create
 | `transactions` | Account, date, original description, `amount_pence`, currency and time created |
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
-- [ ] Save `civil.Date` values as PostgreSQL `date` values, using a sqlc type override or conversion functions. Test that dates stay the same when the computer or database uses another time zone.
+- [ ] Save `civil.Date` values as PostgreSQL `date` values. `postgres.ToDate` and `postgres.FromDate` were added in 1.4 and tested in other time zones. Use them when saving transactions.
 - [ ] Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
 - [ ] Only allow `finance_app` to read and insert imports, source records and source links, not update or delete them. Test these permissions.
 - [ ] On confirmation, check the whole file again, then do the following in one database transaction:

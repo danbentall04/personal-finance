@@ -60,6 +60,7 @@ Comparisons are approximate. Where the tools work differently, the notes explain
 | `Queue` between threads | Channels | **Used.** `serveErr` in `main.go` passes the server's error back to `main`. |
 | `BigDecimal("12.50")` | `money.ParseDecimal("12.50")` returns 1250 pence | **Used.** See [`money.go`](../internal/money/money.go) and [decision 0002](decisions/0002-store-money-as-whole-pence.md). `money.Add` checks for overflow, which plain `+` doesn't. |
 | `CSV.parse(data, headers: true)` | `csv.NewReader` from `encoding/csv` | **Used.** Strict by default, like Ruby's `liberal_parsing: false`. `FieldPos` gives the line where a row starts. See [`parse.go`](../internal/bankcsv/parse.go). |
+| `Digest::SHA256.hexdigest(data)` | `sha256.Sum256(data)`, then `hex.EncodeToString` | **Used.** `Sum256` returns a fixed-size `[32]byte` array, not a string. `[:]` turns it into a slice for functions that need one. See [`preview.go`](../internal/imports/preview.go). |
 | `rescue` that collects `errors.full_messages` | A slice of `Problem` values | **Used.** `bankcsv.Parse` checks every row, then returns all problems together in an `*InvalidFileError`. |
 | `Date.strptime(s, "%d/%m/%Y")` | `civil.Parse("02/01/2006", s)` | **Used.** Go has no date type without a time, so [`civil.Date`](../internal/civil/date.go) adds one. Go layouts show an example date, 2 January 2006, instead of codes like `%d`. |
 | `Time.zone` | `time.Time` with a location | A `time.Time` always has a time zone, so midnight can become the previous day in another zone. Use `civil.Date` for statement dates. |
@@ -99,6 +100,7 @@ This also shows a difference from Rails: logging `e.message` isn't safe here bec
 | `config/routes.rb` | `mux.HandleFunc("GET /api/health", ...)` | **Used.** The method and path are in one pattern. |
 | `params[:id]` | `r.PathValue("id")` | **1.5.** Comes from patterns like `GET /api/imports/{id}`. |
 | Query string `params` | `r.URL.Query().Get("account_id")` | **1.6.** |
+| `params[:file]` (`ActionDispatch::Http::UploadedFile`) | `r.MultipartReader()` | **Used.** Rails saves uploads to a temporary file. `readUpload` in [`imports.go`](../internal/httpapi/imports.go) reads each part as it arrives, with its own size limit, so nothing is written to disk. The uploaded file's name is never used. |
 | JSON request `params` | `json.NewDecoder(r.Body).Decode(&req)` | **Used.** Decodes into a struct. There are no strong parameters, so the struct decides what's accepted. `readJSON` in [`respond.go`](../internal/httpapi/respond.go) also rejects unknown fields, which Go ignores by default. |
 | `render json:` | `writeJSON` | **Used.** See [`respond.go`](../internal/httpapi/respond.go). |
 | Controller action | A function that takes `w http.ResponseWriter` and `r *http.Request` | **Used.** |
@@ -229,11 +231,11 @@ GRANT SELECT, INSERT ON accounts TO finance_app;
 | `DECIMAL(10,2)` | `numeric(10,2)` | This project uses `bigint` pence instead. |
 | `TINYINT(1)` | `boolean` | |
 | `DATETIME` / `TIMESTAMP` | `timestamptz` | **Used.** Stores a point in time, and shows it in the session's time zone. Avoid `timestamp` without a time zone. |
-| `DATE` | `date` | **1.5.** Will store statement dates from `civil.Date`. |
+| `DATE` | `date` | **Used** in `imports`. [`postgres.ToDate`](../internal/postgres/dates.go) converts `civil.Date` values into and out of the database. |
 | `ENUM(...)` | `text` with a `CHECK` constraint | **Used** for account types. Easier to change than PostgreSQL's `ENUM` types. |
 | `JSON` | `jsonb` | Use `jsonb`, which stores data in a format that can be indexed. |
 | No equivalent | Arrays, such as `text[]` | **1.5.** Used to store each CSV row's cells in order. |
-| `BINARY(32)` | `bytea` | Useful for storing SHA-256 hashes. |
+| `BINARY(32)` | `bytea` | **Used** for file hashes in [`00003_imports.sql`](../db/migrations/00003_imports.sql). A `CHECK` makes sure each one is 32 bytes. |
 
 ### SQL
 

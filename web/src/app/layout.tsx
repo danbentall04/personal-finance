@@ -15,7 +15,13 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="en-GB">
       <body>
         <header className="site-header">
-          <Link href="/accounts">Personal Finance</Link>
+          <Link href="/accounts" className="site-name">
+            Personal Finance
+          </Link>
+          <nav aria-label="Main">
+            <Link href="/accounts">Accounts</Link>
+            <Link href="/imports/new">Import</Link>
+          </nav>
         </header>
         {children}
       </body>
