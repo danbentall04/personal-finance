@@ -7,6 +7,20 @@ import type { Settings } from "./settings.ts";
 /** The largest request body forwarded, matching the Go API's JSON limit. */
 export const maxBodyBytes = 64 * 1024;
 
+/**
+ * The limit for file uploads: the 5 MB file limit plus room for the other form
+ * fields. Matches maxUploadRequest in internal/httpapi/imports.go.
+ */
+export const maxUploadBytes = 5 * 1024 * 1024 + 64 * 1024;
+
+// Only these routes accept files, so only they get the higher limit.
+const uploadPaths = new Set(["/api/imports/preview"]);
+
+/** Returns the largest body allowed for a path. */
+export function bodyLimit(pathname: string): number {
+  return uploadPaths.has(pathname) ? maxUploadBytes : maxBodyBytes;
+}
+
 const timeoutMs = 30_000;
 const allowedMethods = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
 // Only these headers are forwarded. Cookies and other browser headers aren't
@@ -36,7 +50,7 @@ export async function forwardToApi(request: Request, settings: Settings): Promis
 
   let body: ArrayBuffer | undefined;
   if (!isSafeMethod(request.method)) {
-    const result = await readBody(request);
+    const result = await readBody(request, bodyLimit(target.pathname));
     if (result instanceof Response) {
       return result;
     }
@@ -78,18 +92,18 @@ export async function forwardToApi(request: Request, settings: Settings): Promis
 }
 
 /** Reads the body, or returns an error response if it's too large. */
-async function readBody(request: Request): Promise<ArrayBuffer | Response> {
+async function readBody(request: Request, limit: number): Promise<ArrayBuffer | Response> {
   const length = request.headers.get("content-length");
   if (length === null) {
     // Browsers send Content-Length for the requests this app makes. Requiring
     // it means the size can be checked before reading the body.
     return jsonError(411, "length_required", "The request must include its length.");
   }
-  if (!/^\d+$/.test(length) || Number(length) > maxBodyBytes) {
+  if (!/^\d+$/.test(length) || Number(length) > limit) {
     return jsonError(413, "request_too_large", "The request is too large.");
   }
   const body = await request.arrayBuffer();
-  if (body.byteLength > maxBodyBytes) {
+  if (body.byteLength > limit) {
     return jsonError(413, "request_too_large", "The request is too large.");
   }
   return body;

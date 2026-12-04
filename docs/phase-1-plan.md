@@ -2,13 +2,13 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is next. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is built and tested locally, but still needs CI to pass and a check in the browser. Checkpoint 1.5 is planned and its choices are confirmed. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
-| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), then one branch per checkpoint |
+| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), `phase-1/import-preview` (1.4), then one branch per checkpoint |
 | 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
 | 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
 | 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
@@ -139,13 +139,13 @@ This checkpoint is plain Go code, without HTTP or a database.
 
 ### 1.4 Import preview
 
-- [ ] Add a list of supported profiles to `bankcsv`, which only contains `synthetic` for now. Add API routes to list profiles and preview an import.
-- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. The Next.js proxy currently has one 64 KB limit (`maxBodyBytes` in `web/src/lib/api-proxy.ts`), so give only the upload routes a higher limit. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
-- [ ] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
-- [ ] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
-- [ ] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
-- [ ] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
-- [ ] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
+- [x] Add a list of supported profiles to `bankcsv`, which only contains `synthetic` for now. Add API routes to list profiles and preview an import.
+- [x] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. The Next.js proxy currently has one 64 KB limit (`maxBodyBytes` in `web/src/lib/api-proxy.ts`), so give only the upload routes a higher limit. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
+- [x] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
+- [x] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
+- [x] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
+- [x] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
+- [x] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
 
 The preview can only check imports after the `imports` table is added, so create that table here. Add the other tables in 1.5.
 
@@ -155,26 +155,69 @@ The preview can only check imports after the `imports` table is added, so create
 
 ### 1.5 Confirm and save
 
-- [ ] Add the tables for source records, transactions and their source links:
+**Branch:** `phase-1/confirm-import`, created from `main` after the 1.4 pull request is merged.
+
+The developer confirmed these choices on 2026-12-03:
+
+| Choice | Reason |
+| --- | --- |
+| Lock the account with `pg_advisory_xact_lock(account_id)`, not `SELECT ... FOR UPDATE` | PostgreSQL's `FOR UPDATE` needs `UPDATE` permission on the table, which `finance_app` doesn't have. Advisory locks need no extra permission and are released automatically when the transaction ends. This is the only advisory lock in the app, so the account ID can be the key. |
+| Store the first and last transaction dates as the period a file covers. Let the user change the period in slice 2. | Changing the period matters for overlapping imports and incomplete months, which slices 2 and 5 build. |
+| `201` for a new import, `200` for an existing one, `409` when the result changed after the preview, and `422` for an invalid file | Repeating a confirmed import isn't an error, so it returns the existing import. |
+| Insert each row with one statement that saves its source record, transaction and link, and send all the statements in one `pgx.Batch` | `COPY` is faster, but it can't return the new IDs needed to link transactions to source rows. Reconsider if the 10,000-row test is slow. |
+
+#### Database
+
+- [ ] Add migration `00004` with these tables. `imports` was added in 1.4.
 
 | Table | Main fields and rules |
 | --- | --- |
-| `imports` (from 1.4) | Account, profile and version, file hash, saved headers, first and last transaction dates, row counts and time. Each file hash is unique within an account. |
-| `source_records` | Import, row number and cells in their original order (`text[]`). Each row number is unique within an import. |
-| `transactions` | Account, date, original description, `amount_pence`, currency and time created |
+| `imports` (from 1.4) | Account, profile and version, file hash, saved headers, first and last transaction dates, row count and time. Each file hash is unique within an account. |
+| `source_records` | Import, row number (above 0) and cells in their original order (`text[]`). Each row number is unique within an import. |
+| `transactions` | Account, date, original description (not empty), `amount_pence` (not zero), currency (`GBP` only) and time created. There's no import ID, as transactions link to imports through their source records. Slice 2 needs this, because one transaction can come from several files. |
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
-- [ ] Save `civil.Date` values as PostgreSQL `date` values, using a sqlc type override or conversion functions. Test that dates stay the same when the computer or database uses another time zone.
-- [ ] Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
-- [ ] Only allow `finance_app` to read and insert imports, source records and source links, not update or delete them. Test these permissions.
-- [ ] On confirmation, check the whole file again, then do the following in one database transaction:
-  1. Lock the account row.
-  2. If this account already has the same file, return its existing import.
-  3. Check again for overlapping dates and compare the preview ID. If anything has changed, return `409` with a new preview and don't save anything.
-  4. Save the import, source records, transactions and source links.
-- [ ] Return row errors without saving anything if the file isn't valid.
-- [ ] Add API routes to list and view imports, then add confirmation and import history to the UI.
-- [ ] Test a failure at each save step, changes after the preview, repeated requests, and two imports at the same time. Include two different files with overlapping dates.
+- [ ] Give `finance_app` `SELECT` and `INSERT` on the three new tables, and `INSERT` on `imports`. Don't give it `UPDATE` or `DELETE`, and test that both fail on all four tables.
+- [ ] Add the index for listing transactions in 1.6, when its query is written.
+
+#### Saving
+
+- [ ] Rename `Previewer` to `Importer`, with `Preview` and `Confirm` methods. Both use one check function, which can use either the connection pool or a database transaction, so the preview and confirmation checks can't drift apart.
+- [ ] Save `civil.Date` values with `postgres.ToDate` and `postgres.FromDate`. Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
+- [ ] `Confirm` takes the account, profile, file and preview ID, then:
+  1. Checks the whole file again. If it's invalid, it returns the row errors without saving anything.
+  2. Starts a database transaction and locks the account.
+  3. If this account already has the same file, it returns the existing import.
+  4. Builds the preview again. If the dates now overlap another import, or the preview ID is different, it returns a conflict with the new preview and saves nothing.
+  5. Saves the import, then the source records, transactions and source links in one batch.
+  6. Commits, then logs the import ID, row count and duration. It never logs values from the file.
+
+#### API and browser
+
+- [ ] Add these routes:
+
+| Route | Result |
+| --- | --- |
+| `POST /api/imports` | Multipart form with `account_id`, `profile`, `preview_id` and `file`. Returns `201` with the new import, or `200` with the existing import if the file was already imported. Returns `409` (`preview_changed` or `import_overlaps`) with a new preview, or `422` with row errors. |
+| `GET /api/imports` | Lists imports, newest first. `?account_id=` limits the list to one account. |
+| `GET /api/imports/{id}` | One import's account, profile and version, dates, row count, headers and time imported. Its transactions are added in 1.6. |
+
+- [ ] Use the upload size limit for `POST /api/imports` in the Next.js proxy.
+- [ ] Add a **Confirm import** button to the preview page, shown only when the status is `ready`. Keep the chosen file in the page's state so it can be sent again. Show the result for each response. After a `409`, replace the preview and explain what changed.
+- [ ] Add an import history page (`/imports`) and an import details page (`/imports/[id]`). Rename the **Import** menu link to **Imports**, and add a **New import** button to the history page.
+
+#### Tests
+
+- [ ] **Saved data:** both identical café purchases are saved. The account number is never saved. Source cells line up with the saved headers, and dates are correct.
+- [ ] **Failures:** a test-only hook, set through `export_test.go`, makes saving fail after each step in turn. Check that nothing was saved each time.
+- [ ] **Changes after the preview:** importing another file between the preview and confirmation, or sending the wrong preview ID, returns `409` and saves nothing.
+- [ ] **Repeated and simultaneous requests:** confirming the same file twice returns the same import ID. Two simultaneous confirmations of the same file create one import. Of two different files with overlapping dates confirmed at the same time, one is saved and the other gets `409`.
+- [ ] **Size:** a 10,000-row synthetic file saves in a reasonable time.
+- [ ] **API and frontend:** test each response code from the API, and test that the frontend checks the new response formats.
+
+#### Docs
+
+- [ ] Add the request and response formats to the design. Add database transactions, advisory locks (compared with Rails' `lock!`), `pgx.Batch` (compared with `insert_all`) and `export_test.go` to the Rails guide. Update the status in `CLAUDE.md`.
 
 **Done when:** confirming a file twice, even at the same time, creates one import. Failed imports save nothing, and both identical café purchases are kept.
 

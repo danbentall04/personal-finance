@@ -23,12 +23,19 @@ type errorBody struct {
 	// Message is safe to show to the user. It must never include imported
 	// values or the text of an internal error.
 	Message string `json:"message"`
-	// Fields lists problems with specific fields. omitempty leaves it out of
-	// the JSON when it's empty.
+	// Fields lists problems with specific fields or file rows. omitempty
+	// leaves it out of the JSON when it's empty.
 	Fields []fieldError `json:"fields,omitempty"`
+	// Total is the number of problems found, when Fields only lists some of
+	// them.
+	Total int `json:"total,omitempty"`
 }
 
 type fieldError struct {
+	// Line is the line in an uploaded file. It's left out for form fields and
+	// problems with the whole file.
+	Line int `json:"line,omitempty"`
+	// Field is a form field or file column, or "" for the whole row or file.
 	Field  string `json:"field"`
 	Reason string `json:"reason"`
 }

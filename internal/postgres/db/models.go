@@ -6,6 +6,8 @@ package db
 
 import (
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type Account struct {
@@ -14,4 +16,17 @@ type Account struct {
 	Type      string
 	Currency  string
 	CreatedAt time.Time
+}
+
+type Import struct {
+	ID             int64
+	AccountID      int64
+	Profile        string
+	ProfileVersion int32
+	FileHash       []byte
+	Header         []string
+	FirstDate      pgtype.Date
+	LastDate       pgtype.Date
+	RowCount       int32
+	CreatedAt      time.Time
 }

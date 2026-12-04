@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations), 1.2 (accounts) and 1.3 (money, dates and CSV parsing) are finished. Checkpoint 1.4 (import preview) is next. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations), 1.2 (accounts) and 1.3 (money, dates and CSV parsing) are finished. Checkpoint 1.4 (import preview) is built on the `phase-1/import-preview` branch, but still needs CI to pass and a check in the browser. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
@@ -33,7 +33,8 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 - Each migration must give `finance_app` only the permissions it needs. Test application queries using `postgrestest.New(t).App`, so missing permissions cause the test to fail.
 - Log database errors using `postgres.ErrorAttr`, never directly. Return API errors using `writeError`.
 - `GET` and `HEAD` handlers must never change data, as they skip the `Origin` check.
-- Use `money.Pence` for amounts and `money.Add` to add them, never plain `+`. Use `civil.Date` for statement dates, not `time.Time`.
+- Use `money.Pence` for amounts and `money.Add` to add them, never plain `+`. Use `civil.Date` for statement dates, not `time.Time`. Convert dates for the database with `postgres.ToDate` and `postgres.FromDate`.
+- Don't change global settings such as `time.Local` in tests that use database pools or other background goroutines, as the race detector will fail in CI.
 - Errors and `bankcsv.Problem` reasons must never include values from imported files.
 - Only put synthetic CSV files in `testdata/`. Create fixtures with exact bytes, for example with `printf`, as tests depend on their line endings and BOM.
 - If fuzzing finds a failure, Go saves the input in `testdata/fuzz/`. Fix the bug, then commit that file so the test keeps checking it.
