@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { formatDate, parsePreview, parseProblems, parseProfiles } from "./imports.ts";
+import {
+  formatDate,
+  isId,
+  parseConflict,
+  parseImport,
+  parseImportList,
+  parsePreview,
+  parseProblems,
+  parseProfiles,
+} from "./imports.ts";
 
 const hash = "a".repeat(64);
 const preview = {
@@ -86,4 +95,64 @@ test("formats dates without time zones", () => {
   assert.equal(formatDate("2026-01-05"), "5 Jan 2026");
   assert.equal(formatDate("2026-12-31"), "31 Dec 2026");
   assert.equal(formatDate("not a date"), "not a date");
+});
+
+const saved = {
+  id: "12",
+  account_id: "1",
+  profile: "synthetic",
+  profile_version: 1,
+  file_hash: hash,
+  first_date: "2026-01-05",
+  last_date: "2026-01-06",
+  row_count: 4,
+  imported_at: "2026-01-10T09:00:00Z",
+};
+
+test("parses a saved import", () => {
+  const i = parseImport({ ...saved, header: ["Date", "Description"] });
+  assert.equal(i.id, "12");
+  assert.equal(i.rowCount, 4);
+  assert.deepEqual(i.header, ["Date", "Description"]);
+
+  const list = parseImportList({ imports: [saved] });
+  assert.equal(list.length, 1);
+  assert.equal(list[0]?.header, null);
+});
+
+test("rejects unexpected import data", () => {
+  for (const bad of [
+    null,
+    saved, // A single import must include its header.
+    { ...saved, header: ["Date", 1] },
+    { ...saved, header: ["Date"], id: 12 },
+    { ...saved, header: ["Date"], row_count: "4" },
+    { ...saved, header: ["Date"], first_date: "05/01/2026" },
+  ]) {
+    assert.throws(() => parseImport(bad), JSON.stringify(bad));
+  }
+  assert.throws(() => parseImportList({ imports: [{ ...saved, account_id: 1 }] }));
+  assert.throws(() => parseImportList([saved]));
+});
+
+test("parses a conflict", () => {
+  const c = parseConflict({ error: { code: "import_overlaps", message: "Overlaps." }, preview: { ...preview, status: "overlaps" } });
+  assert.equal(c.code, "import_overlaps");
+  assert.equal(c.preview.status, "overlaps");
+
+  for (const bad of [
+    { error: { code: "invalid_file", message: "x" }, preview },
+    { error: { code: "preview_changed", message: "x" } },
+    { error: { code: "preview_changed" }, preview },
+  ]) {
+    assert.throws(() => parseConflict(bad), JSON.stringify(bad));
+  }
+});
+
+test("checks IDs", () => {
+  assert.ok(isId("1"));
+  assert.ok(isId("9223372036854775807"));
+  for (const bad of ["", "abc", "-1", "1.5", "1e3", "../accounts", "12345678901234567890"]) {
+    assert.ok(!isId(bad), bad);
+  }
 });

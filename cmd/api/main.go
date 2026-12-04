@@ -63,7 +63,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			Logger:         logger,
 			Health:         db.New(pool),
 			Ledger:         ledger.New(pool),
-			Previewer:      imports.NewPreviewer(pool),
+			Importer:       imports.NewImporter(pool, logger),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

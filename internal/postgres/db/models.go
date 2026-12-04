@@ -30,3 +30,25 @@ type Import struct {
 	RowCount       int32
 	CreatedAt      time.Time
 }
+
+type SourceRecord struct {
+	ID       int64
+	ImportID int64
+	Line     int32
+	Cells    []string
+}
+
+type Transaction struct {
+	ID          int64
+	AccountID   int64
+	Date        pgtype.Date
+	Description string
+	AmountPence int64
+	Currency    string
+	CreatedAt   time.Time
+}
+
+type TransactionSource struct {
+	TransactionID  int64
+	SourceRecordID int64
+}

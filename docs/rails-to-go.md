@@ -60,7 +60,7 @@ Comparisons are approximate. Where the tools work differently, the notes explain
 | `Queue` between threads | Channels | **Used.** `serveErr` in `main.go` passes the server's error back to `main`. |
 | `BigDecimal("12.50")` | `money.ParseDecimal("12.50")` returns 1250 pence | **Used.** See [`money.go`](../internal/money/money.go) and [decision 0002](decisions/0002-store-money-as-whole-pence.md). `money.Add` checks for overflow, which plain `+` doesn't. |
 | `CSV.parse(data, headers: true)` | `csv.NewReader` from `encoding/csv` | **Used.** Strict by default, like Ruby's `liberal_parsing: false`. `FieldPos` gives the line where a row starts. See [`parse.go`](../internal/bankcsv/parse.go). |
-| `Digest::SHA256.hexdigest(data)` | `sha256.Sum256(data)`, then `hex.EncodeToString` | **Used.** `Sum256` returns a fixed-size `[32]byte` array, not a string. `[:]` turns it into a slice for functions that need one. See [`preview.go`](../internal/imports/preview.go). |
+| `Digest::SHA256.hexdigest(data)` | `sha256.Sum256(data)`, then `hex.EncodeToString` | **Used.** `Sum256` returns a fixed-size `[32]byte` array, not a string. `[:]` turns it into a slice for functions that need one. See [`importer.go`](../internal/imports/importer.go). |
 | `rescue` that collects `errors.full_messages` | A slice of `Problem` values | **Used.** `bankcsv.Parse` checks every row, then returns all problems together in an `*InvalidFileError`. |
 | `Date.strptime(s, "%d/%m/%Y")` | `civil.Parse("02/01/2006", s)` | **Used.** Go has no date type without a time, so [`civil.Date`](../internal/civil/date.go) adds one. Go layouts show an example date, 2 January 2006, instead of codes like `%d`. |
 | `Time.zone` | `time.Time` with a location | A `time.Time` always has a time zone, so midnight can become the previous day in another zone. Use `civil.Date` for statement dates. |
@@ -98,8 +98,8 @@ This also shows a difference from Rails: logging `e.message` isn't safe here bec
 | --- | --- | --- |
 | Puma | `http.Server` | **Used.** The server is built into Go's standard library. |
 | `config/routes.rb` | `mux.HandleFunc("GET /api/health", ...)` | **Used.** The method and path are in one pattern. |
-| `params[:id]` | `r.PathValue("id")` | **1.5.** Comes from patterns like `GET /api/imports/{id}`. |
-| Query string `params` | `r.URL.Query().Get("account_id")` | **1.6.** |
+| `params[:id]` | `r.PathValue("id")` | **Used.** Comes from patterns like `GET /api/imports/{id}`. It's always a string, so `getImport` in [`imports.go`](../internal/httpapi/imports.go) parses and checks it. |
+| Query string `params` | `r.URL.Query().Get("account_id")` | **Used.** Returns `""` when the parameter is missing. See `listImports` in [`imports.go`](../internal/httpapi/imports.go). |
 | `params[:file]` (`ActionDispatch::Http::UploadedFile`) | `r.MultipartReader()` | **Used.** Rails saves uploads to a temporary file. `readUpload` in [`imports.go`](../internal/httpapi/imports.go) reads each part as it arrives, with its own size limit, so nothing is written to disk. The uploaded file's name is never used. |
 | JSON request `params` | `json.NewDecoder(r.Body).Decode(&req)` | **Used.** Decodes into a struct. There are no strong parameters, so the struct decides what's accepted. `readJSON` in [`respond.go`](../internal/httpapi/respond.go) also rejects unknown fields, which Go ignores by default. |
 | `render json:` | `writeJSON` | **Used.** See [`respond.go`](../internal/httpapi/respond.go). |
@@ -148,8 +148,9 @@ The real version also allows `GET` and `HEAD`, and checks for multiple `Origin` 
 | `Account.create!`, `Account.order(:name)` | `queries.CreateAccount(ctx, params)`, `queries.ListAccounts(ctx)` | **Used.** sqlc creates these methods from named queries in [`accounts.sql`](../db/queries/accounts.sql). |
 | `find_by_sql` | Every query | sqlc checks the SQL against the schema when generating code. |
 | Validations | Go code and database constraints | **Used.** `validate` in [`accounts.go`](../internal/ledger/accounts.go) returns a `ValidationError`, like `errors.add`. `CHECK` constraints in the migration enforce the same rules if the Go code is wrong. |
-| `ActiveRecord::Base.transaction` | `pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { ... })` | **1.5.** Returning an error rolls back. `queries.WithTx(tx)` runs queries inside the transaction. |
-| `account.lock!` | `SELECT ... FOR UPDATE` | **1.5.** Used to stop simultaneous imports. |
+| `ActiveRecord::Base.transaction` | `tx, err := pool.Begin(ctx)`, `defer tx.Rollback(ctx)`, then `tx.Commit(ctx)` | **Used.** `Confirm` in [`importer.go`](../internal/imports/importer.go). Rails commits when the block ends and rolls back on an exception. Here, every early `return` rolls back through the `defer`, and `Rollback` does nothing after a successful `Commit`. `queries.WithTx(tx)` runs sqlc queries inside the transaction. |
+| `account.lock!` or `with_lock` | `SELECT pg_advisory_xact_lock($1)` | **Used.** `LockAccount` in [`imports.sql`](../db/queries/imports.sql) stops simultaneous imports for one account. `lock!` runs `SELECT ... FOR UPDATE`, which PostgreSQL only allows with `UPDATE` permission, and `finance_app` doesn't have it. An advisory lock locks a number rather than a row, needs no permission, and is released when the transaction ends. |
+| `insert_all` | sqlc's `:batchexec`, which sends a `pgx.Batch` | **Used.** `InsertImportRow` in [`imports.sql`](../db/queries/imports.sql). `insert_all` builds one multi-row `INSERT`. A batch sends many separate statements in one round trip, so each can return IDs to the next part of the same statement. Like `insert_all`, nothing runs per row in Ruby or Go, but database constraints still apply. |
 | Connection pool | `pgxpool.Pool` | **Used.** See [`postgres.go`](../internal/postgres/postgres.go). |
 | `has_many`, `includes` | `JOIN`s in SQL | There are no associations, so N+1 queries only happen if you write a query inside a loop. |
 | Callbacks | Code you call directly | Saving data never runs hidden code. |
@@ -234,7 +235,7 @@ GRANT SELECT, INSERT ON accounts TO finance_app;
 | `DATE` | `date` | **Used** in `imports`. [`postgres.ToDate`](../internal/postgres/dates.go) converts `civil.Date` values into and out of the database. |
 | `ENUM(...)` | `text` with a `CHECK` constraint | **Used** for account types. Easier to change than PostgreSQL's `ENUM` types. |
 | `JSON` | `jsonb` | Use `jsonb`, which stores data in a format that can be indexed. |
-| No equivalent | Arrays, such as `text[]` | **1.5.** Used to store each CSV row's cells in order. |
+| No equivalent | Arrays, such as `text[]` | **Used.** `source_records.cells` stores each CSV row's cells in order, and `imports.header` the headings. pgx converts them to and from Go `[]string`. |
 | `BINARY(32)` | `bytea` | **Used** for file hashes in [`00003_imports.sql`](../db/migrations/00003_imports.sql). A `CHECK` makes sure each one is 32 bytes. |
 
 ### SQL
@@ -252,7 +253,9 @@ GRANT SELECT, INSERT ON accounts TO finance_app;
 | Most schema changes commit automatically | Schema changes can be inside a transaction | A failed migration doesn't leave half its changes applied. |
 | Error numbers, such as `1062` | SQLSTATE codes, such as `23505` | **Used.** `23505` means a unique constraint failed. `ErrorAttr` logs these codes. |
 | `EXPLAIN` | `EXPLAIN ANALYZE` | `ANALYZE` actually runs the query. Wrap it in a transaction and roll back if it changes data. |
-| `SELECT ... FOR UPDATE` | The same | **1.5.** |
+| `SELECT ... FOR UPDATE` | The same, but it needs `UPDATE` permission | Not used. See advisory locks below. |
+| `GET_LOCK('name', timeout)` | `pg_advisory_xact_lock(key)` | **Used.** MySQL's lock lasts until it's released or the session ends. The `_xact_` version ends with the transaction, so it can't be left locked by mistake. The key is a `bigint`, not a name. |
+| CTEs only for `SELECT` | `WITH a AS (INSERT ... RETURNING id) INSERT ...` | **Used.** PostgreSQL allows `INSERT` inside `WITH`, so one statement saves a source record, a transaction and the link between them. MySQL has no equivalent. See `InsertImportRow`. |
 
 ### Databases, schemas and users
 
@@ -323,6 +326,8 @@ The browser never calls Go directly. Client Components call `/api/...` on Next.j
 | `parallel_tests` | `t.Parallel()` | **Used.** Each database test uses its own database, so tests can run together. |
 | No equivalent | Fuzz tests | **Used.** Go generates inputs to find crashes and broken rules. `go test` only runs the saved examples. Add `-fuzz FuzzParse -fuzztime 60s` to search for new problems. See `FuzzParse` in [`parse_test.go`](../internal/bankcsv/parse_test.go). |
 | No equivalent | `go test -race` | **Used** in CI. Finds goroutines changing the same data without synchronisation. |
+| `allow(obj).to receive(:save).and_raise(...)` | A function field set by the test | **Used.** `Importer.failAfter` in [`importer.go`](../internal/imports/importer.go) is nil in production. Tests in the same package set it to fail after each step and check nothing was saved. Go can't replace methods at runtime, so code only has hooks like this where it adds them. Tests in a separate `_test` package would need an `export_test.go` file to reach the field, but these tests are in the same package. |
+| Threads in a spec | Goroutines and `sync.WaitGroup` | **Used.** `TestConfirmSameFileAtOnce` in [`confirm_test.go`](../internal/imports/confirm_test.go) runs confirmations at the same time. `wg.Go(fn)` starts a goroutine, and `wg.Wait()` waits for them all. |
 
 ## Tools
 

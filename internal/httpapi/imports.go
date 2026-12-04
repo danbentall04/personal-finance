@@ -102,17 +102,55 @@ func toPreviewJSON(p imports.Preview) previewJSON {
 }
 
 func (a *api) previewImport(w http.ResponseWriter, r *http.Request) {
-	upload, ok := readUpload(w, r)
+	upload, ok := readUpload(w, r, false)
 	if !ok {
 		return
 	}
-	accountID, err := strconv.ParseInt(upload.accountID, 10, 64)
-	if err != nil || accountID <= 0 {
-		writeFieldError(w, "account_id", "Choose an account.")
+	preview, err := a.importer.Preview(r.Context(), upload.accountID, upload.profile, upload.file)
+	if err != nil {
+		a.writeImportError(w, r, "preview import failed", err)
 		return
 	}
+	writeJSON(w, http.StatusOK, toPreviewJSON(preview))
+}
 
-	preview, err := a.previewer.Preview(r.Context(), accountID, upload.profile, upload.file)
+// conflictResponse is the error format with the new preview added, so the
+// browser can show what changed.
+type conflictResponse struct {
+	Error   errorBody   `json:"error"`
+	Preview previewJSON `json:"preview"`
+}
+
+var conflictMessages = map[imports.Conflict]string{
+	imports.ConflictOverlaps:       "Another import for this account now covers some of the same dates, so this file can't be imported yet.",
+	imports.ConflictPreviewChanged: "The results have changed since the preview. Check the new preview, then confirm again.",
+}
+
+func (a *api) confirmImport(w http.ResponseWriter, r *http.Request) {
+	upload, ok := readUpload(w, r, true)
+	if !ok {
+		return
+	}
+	result, err := a.importer.Confirm(r.Context(), upload.accountID, upload.profile, upload.file, upload.previewID)
+	var conflict *imports.ConflictError
+	switch {
+	case errors.As(err, &conflict):
+		writeJSON(w, http.StatusConflict, conflictResponse{
+			Error:   errorBody{Code: string(conflict.Code), Message: conflictMessages[conflict.Code]},
+			Preview: toPreviewJSON(conflict.Preview),
+		})
+	case err != nil:
+		a.writeImportError(w, r, "confirm import failed", err)
+	case result.Created:
+		writeJSON(w, http.StatusCreated, toImportDetailsJSON(result.Import))
+	default:
+		// The file was already imported, so this is the earlier import.
+		writeJSON(w, http.StatusOK, toImportDetailsJSON(result.Import))
+	}
+}
+
+// writeImportError sends the response for an error from Preview or Confirm.
+func (a *api) writeImportError(w http.ResponseWriter, r *http.Request, msg string, err error) {
 	var invalid *bankcsv.InvalidFileError
 	switch {
 	case errors.As(err, &invalid):
@@ -123,11 +161,91 @@ func (a *api) previewImport(w http.ResponseWriter, r *http.Request) {
 		writeFieldError(w, "profile", "Choose a bank format.")
 	case errors.Is(err, imports.ErrNoTransactions):
 		writeFieldError(w, "file", "The file has no transactions.")
-	case err != nil:
-		a.internalError(w, r, "preview import failed", err)
 	default:
-		writeJSON(w, http.StatusOK, toPreviewJSON(preview))
+		a.internalError(w, r, msg, err)
 	}
+}
+
+type importJSON struct {
+	ID             string     `json:"id"`
+	AccountID      string     `json:"account_id"`
+	Profile        string     `json:"profile"`
+	ProfileVersion int        `json:"profile_version"`
+	FileHash       string     `json:"file_hash"`
+	FirstDate      civil.Date `json:"first_date"`
+	LastDate       civil.Date `json:"last_date"`
+	RowCount       int        `json:"row_count"`
+	ImportedAt     time.Time  `json:"imported_at"`
+}
+
+// importDetailsJSON adds the saved headings. Go's JSON encoder flattens
+// embedded structs, so the fields appear at the same level.
+type importDetailsJSON struct {
+	importJSON
+	Header []string `json:"header"`
+}
+
+func toImportJSON(imp imports.Import) importJSON {
+	return importJSON{
+		ID:             strconv.FormatInt(imp.ID, 10),
+		AccountID:      strconv.FormatInt(imp.AccountID, 10),
+		Profile:        imp.Profile,
+		ProfileVersion: imp.ProfileVersion,
+		FileHash:       imp.FileHash,
+		FirstDate:      imp.FirstDate,
+		LastDate:       imp.LastDate,
+		RowCount:       imp.RowCount,
+		ImportedAt:     imp.ImportedAt.UTC(),
+	}
+}
+
+func toImportDetailsJSON(imp imports.Import) importDetailsJSON {
+	return importDetailsJSON{importJSON: toImportJSON(imp), Header: imp.Header}
+}
+
+func (a *api) listImports(w http.ResponseWriter, r *http.Request) {
+	var accountID int64
+	if v := r.URL.Query().Get("account_id"); v != "" {
+		id, ok := parseID(v)
+		if !ok {
+			writeFieldError(w, "account_id", "Choose an account.")
+			return
+		}
+		accountID = id
+	}
+	list, err := a.importer.List(r.Context(), accountID)
+	if err != nil {
+		a.internalError(w, r, "list imports failed", err)
+		return
+	}
+	out := make([]importJSON, 0, len(list))
+	for _, imp := range list {
+		out = append(out, toImportJSON(imp))
+	}
+	writeJSON(w, http.StatusOK, map[string][]importJSON{"imports": out})
+}
+
+func (a *api) getImport(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "not_found", "Not found.")
+		return
+	}
+	imp, err := a.importer.Get(r.Context(), id)
+	switch {
+	case errors.Is(err, imports.ErrImportNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "Not found.")
+	case err != nil:
+		a.internalError(w, r, "get import failed", err)
+	default:
+		writeJSON(w, http.StatusOK, toImportDetailsJSON(imp))
+	}
+}
+
+// parseID parses a database ID, which is always positive.
+func parseID(s string) (int64, bool) {
+	id, err := strconv.ParseInt(s, 10, 64)
+	return id, err == nil && id > 0
 }
 
 func writeFileProblems(w http.ResponseWriter, invalid *bankcsv.InvalidFileError) {
@@ -144,16 +262,17 @@ func writeFileProblems(w http.ResponseWriter, invalid *bankcsv.InvalidFileError)
 }
 
 type upload struct {
-	accountID string
+	accountID int64
 	profile   string
 	file      []byte
+	previewID string
 }
 
-// readUpload reads a multipart form with account_id, profile and file parts.
-// It reads the parts as they arrive, so nothing is written to temporary
-// files. The uploaded file's name is never used. If it returns false, it has
-// already sent an error response.
-func readUpload(w http.ResponseWriter, r *http.Request) (upload, bool) {
+// readUpload reads a multipart form with account_id, profile and file parts,
+// and a preview_id part if withPreviewID is true. It reads the parts as they
+// arrive, so nothing is written to temporary files. The uploaded file's name
+// is never used. If it returns false, it has already sent an error response.
+func readUpload(w http.ResponseWriter, r *http.Request, withPreviewID bool) (upload, bool) {
 	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || mediaType != "multipart/form-data" {
 		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Upload the file as a form.")
@@ -167,6 +286,7 @@ func readUpload(w http.ResponseWriter, r *http.Request) (upload, bool) {
 	}
 
 	var u upload
+	var accountID string
 	seen := map[string]bool{}
 	for {
 		part, err := reader.NextPart()
@@ -186,10 +306,10 @@ func readUpload(w http.ResponseWriter, r *http.Request) (upload, bool) {
 		seen[name] = true
 
 		var value []byte
-		switch name {
-		case "account_id", "profile":
+		switch {
+		case name == "account_id" || name == "profile" || (name == "preview_id" && withPreviewID):
 			value, err = readLimited(part, maxFormValue)
-		case "file":
+		case name == "file":
 			value, err = readLimited(part, bankcsv.MaxFileBytes)
 		default:
 			writeError(w, http.StatusBadRequest, "invalid_form", "The upload has an unexpected field.")
@@ -206,21 +326,28 @@ func readUpload(w http.ResponseWriter, r *http.Request) (upload, bool) {
 
 		switch name {
 		case "account_id":
-			u.accountID = string(value)
+			accountID = string(value)
 		case "profile":
 			u.profile = string(value)
 		case "file":
 			u.file = value
+		case "preview_id":
+			u.previewID = string(value)
 		}
 	}
 
+	id, validID := parseID(accountID)
+	u.accountID = id
+
 	switch {
-	case !seen["account_id"]:
+	case !validID:
 		writeFieldError(w, "account_id", "Choose an account.")
 	case !seen["profile"]:
 		writeFieldError(w, "profile", "Choose a bank format.")
 	case !seen["file"] || len(u.file) == 0:
 		writeFieldError(w, "file", "Choose a file.")
+	case withPreviewID && u.previewID == "":
+		writeFieldError(w, "preview_id", "Preview the file before importing it.")
 	default:
 		return u, true
 	}

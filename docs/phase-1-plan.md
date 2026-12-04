@@ -2,7 +2,7 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is built and tested locally, but still needs CI to pass and a check in the browser. Checkpoint 1.5 is planned and its choices are confirmed. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.4 are finished. Checkpoint 1.5 is built and tested locally, including end to end through the Next.js proxy, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
@@ -155,7 +155,7 @@ The preview can only check imports after the `imports` table is added, so create
 
 ### 1.5 Confirm and save
 
-**Branch:** `phase-1/confirm-import`, created from `main` after the 1.4 pull request is merged.
+**Branch:** `phase-1/confirm-import`, created from `tooling/skills-and-checks` to continue the stack, as nothing has been merged into `main` yet.
 
 The developer confirmed these choices on 2026-12-03:
 
@@ -166,9 +166,19 @@ The developer confirmed these choices on 2026-12-03:
 | `201` for a new import, `200` for an existing one, `409` when the result changed after the preview, and `422` for an invalid file | Repeating a confirmed import isn't an error, so it returns the existing import. |
 | Insert each row with one statement that saves its source record, transaction and link, and send all the statements in one `pgx.Batch` | `COPY` is faster, but it can't return the new IDs needed to link transactions to source rows. Reconsider if the 10,000-row test is slow. |
 
+The developer confirmed these details on 2026-12-04:
+
+| Choice | Reason |
+| --- | --- |
+| Build the batch with sqlc's `:batchexec`, using one data-modifying CTE for each row | sqlc builds the `pgx.Batch`, so there's no hand-written batch code. |
+| A `409` response uses the usual error format, with the new preview added as `preview` | The frontend reads errors the same way and can replace the preview. |
+| If a preview that was `ready` now overlaps another import, return `import_overlaps`, not `preview_changed` | The message explains the actual reason. |
+| `GET /api/imports` isn't paginated in 1.5 | There will only be a few dozen imports. Transactions get pagination in 1.6. |
+| `Confirm` parses the file before starting the database transaction, then runs the database checks with the account locked | The lock isn't held during CPU work, and `Preview` and `Confirm` share the same parse and check functions. |
+
 #### Database
 
-- [ ] Add migration `00004` with these tables. `imports` was added in 1.4.
+- [x] Add migration `00004` with these tables. `imports` was added in 1.4.
 
 | Table | Main fields and rules |
 | --- | --- |
@@ -177,14 +187,14 @@ The developer confirmed these choices on 2026-12-03:
 | `transactions` | Account, date, original description (not empty), `amount_pence` (not zero), currency (`GBP` only) and time created. There's no import ID, as transactions link to imports through their source records. Slice 2 needs this, because one transaction can come from several files. |
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
-- [ ] Give `finance_app` `SELECT` and `INSERT` on the three new tables, and `INSERT` on `imports`. Don't give it `UPDATE` or `DELETE`, and test that both fail on all four tables.
+- [x] Give `finance_app` `SELECT` and `INSERT` on the three new tables, and `INSERT` on `imports`. Don't give it `UPDATE` or `DELETE`, and test that both fail on all four tables.
 - [ ] Add the index for listing transactions in 1.6, when its query is written.
 
 #### Saving
 
-- [ ] Rename `Previewer` to `Importer`, with `Preview` and `Confirm` methods. Both use one check function, which can use either the connection pool or a database transaction, so the preview and confirmation checks can't drift apart.
-- [ ] Save `civil.Date` values with `postgres.ToDate` and `postgres.FromDate`. Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
-- [ ] `Confirm` takes the account, profile, file and preview ID, then:
+- [x] Rename `Previewer` to `Importer`, with `Preview` and `Confirm` methods. Both use one check function, which can use either the connection pool or a database transaction, so the preview and confirmation checks can't drift apart.
+- [x] Save `civil.Date` values with `postgres.ToDate` and `postgres.FromDate`. Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
+- [x] `Confirm` takes the account, profile, file and preview ID, then:
   1. Checks the whole file again. If it's invalid, it returns the row errors without saving anything.
   2. Starts a database transaction and locks the account.
   3. If this account already has the same file, it returns the existing import.
@@ -194,7 +204,7 @@ The developer confirmed these choices on 2026-12-03:
 
 #### API and browser
 
-- [ ] Add these routes:
+- [x] Add these routes:
 
 | Route | Result |
 | --- | --- |
@@ -202,22 +212,22 @@ The developer confirmed these choices on 2026-12-03:
 | `GET /api/imports` | Lists imports, newest first. `?account_id=` limits the list to one account. |
 | `GET /api/imports/{id}` | One import's account, profile and version, dates, row count, headers and time imported. Its transactions are added in 1.6. |
 
-- [ ] Use the upload size limit for `POST /api/imports` in the Next.js proxy.
-- [ ] Add a **Confirm import** button to the preview page, shown only when the status is `ready`. Keep the chosen file in the page's state so it can be sent again. Show the result for each response. After a `409`, replace the preview and explain what changed.
-- [ ] Add an import history page (`/imports`) and an import details page (`/imports/[id]`). Rename the **Import** menu link to **Imports**, and add a **New import** button to the history page.
+- [x] Use the upload size limit for `POST /api/imports` in the Next.js proxy.
+- [x] Add a **Confirm import** button to the preview page, shown only when the status is `ready`. Keep the chosen file in the page's state so it can be sent again. Show the result for each response. After a `409`, replace the preview and explain what changed.
+- [x] Add an import history page (`/imports`) and an import details page (`/imports/[id]`). Rename the **Import** menu link to **Imports**, and add a **New import** button to the history page.
 
 #### Tests
 
-- [ ] **Saved data:** both identical café purchases are saved. The account number is never saved. Source cells line up with the saved headers, and dates are correct.
-- [ ] **Failures:** a test-only hook, set through `export_test.go`, makes saving fail after each step in turn. Check that nothing was saved each time.
-- [ ] **Changes after the preview:** importing another file between the preview and confirmation, or sending the wrong preview ID, returns `409` and saves nothing.
-- [ ] **Repeated and simultaneous requests:** confirming the same file twice returns the same import ID. Two simultaneous confirmations of the same file create one import. Of two different files with overlapping dates confirmed at the same time, one is saved and the other gets `409`.
-- [ ] **Size:** a 10,000-row synthetic file saves in a reasonable time.
-- [ ] **API and frontend:** test each response code from the API, and test that the frontend checks the new response formats.
+- [x] **Saved data:** both identical café purchases are saved. The account number is never saved. Source cells line up with the saved headers, and dates are correct.
+- [x] **Failures:** a test-only hook, the `failAfter` field, makes saving fail after each step in turn. Check that nothing was saved each time. The tests are in the same package, so they set it directly and don't need `export_test.go`.
+- [x] **Changes after the preview:** importing another file between the preview and confirmation, or sending the wrong preview ID, returns `409` and saves nothing.
+- [x] **Repeated and simultaneous requests:** confirming the same file twice returns the same import ID. Two simultaneous confirmations of the same file create one import. Of two different files with overlapping dates confirmed at the same time, one is saved and the other gets `409`.
+- [x] **Size:** a 10,000-row synthetic file saves in a reasonable time. Previewing and confirming it took about 5 seconds locally, with other tests running, so `COPY` isn't needed.
+- [x] **API and frontend:** test each response code from the API, and test that the frontend checks the new response formats.
 
 #### Docs
 
-- [ ] Add the request and response formats to the design. Add database transactions, advisory locks (compared with Rails' `lock!`), `pgx.Batch` (compared with `insert_all`) and `export_test.go` to the Rails guide. Update the status in `CLAUDE.md`.
+- [x] Add the request and response formats to the design. Add database transactions, advisory locks (compared with Rails' `lock!`), `pgx.Batch` (compared with `insert_all`) and test hooks to the Rails guide. Update the status in `CLAUDE.md`.
 
 **Done when:** confirming a file twice, even at the same time, creates one import. Failed imports save nothing, and both identical café purchases are kept.
 
