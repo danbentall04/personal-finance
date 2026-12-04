@@ -61,6 +61,8 @@ There's no rollback command because it could delete data. To fix a migration tha
 
 ## Tests and checks
 
+To run all the checks below in one go, run `.\scripts\check.ps1` from the repo root. Add `-Backend` or `-Frontend` to run only one part. It keeps going after a failure, then lists everything that failed. It starts the test database server if it isn't running.
+
 ### Backend
 
 Tests use a separate, temporary database server on port 5433. It doesn't share any data with the development database. Each database test creates its own database and deletes it afterwards. If the server isn't running, these tests fail.

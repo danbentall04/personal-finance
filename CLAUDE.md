@@ -21,6 +21,7 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 | Start the API | `go run ./cmd/api` |
 | Start the frontend (from `web/`) | `npm.cmd run dev`, or `npm.cmd run build` then `npm.cmd start` |
 | Start the test database server (needed for tests) | `docker compose -f compose.test.yaml up -d --wait` |
+| Run all the CI checks locally (except the race detector) | `.\scripts\check.ps1`, or add `-Backend` or `-Frontend` |
 | Run all Go tests | `go test ./...` |
 | Run one Go test | `go test ./internal/httpapi -run TestOriginCheck` |
 | Fuzz a parser | `go test ./internal/bankcsv -run '^$' -fuzz '^FuzzParse$' -fuzztime 60s` (also `FuzzParseDecimal` in `internal/money`) |
@@ -28,6 +29,7 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 | Check the frontend (from `web/`) | `npm.cmd test`, `npm.cmd run lint`, `npm.cmd run typecheck` and `npm.cmd run build` |
 | Update sqlc code | `docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 generate` (use `diff` to only check it) |
 
+- Use the repo's skills: `checkpoint` to start or finish a plan checkpoint, and `add-migration` for any schema change or new sqlc query.
 - **Never run `docker compose down -v` without the developer's approval.** It deletes the development database.
 - Don't edit `internal/postgres/db/`, as sqlc generates it. Don't change migrations that have been applied. Add a new one instead.
 - Each migration must give `finance_app` only the permissions it needs. Test application queries using `postgrestest.New(t).App`, so missing permissions cause the test to fail.
