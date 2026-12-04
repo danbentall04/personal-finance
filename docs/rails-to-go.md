@@ -34,7 +34,7 @@ Comparisons are approximate. Where the tools work differently, the notes explain
 | `db/migrate/` | [`db/migrations/`](../db/migrations) | **Used.** |
 | `db/schema.rb` | No equivalent | sqlc reads the migrations to understand the schema. PostgreSQL can describe the current tables. |
 | `spec/` or `test/` | `*_test.go` files next to the code | **Used.** Tests are in the same package. |
-| `spec/fixtures/files` | `testdata/` folders | **1.3.** Go's build tools skip folders called `testdata`. |
+| `spec/fixtures/files` | `testdata/` folders | **Used.** Go's build tools skip folders called `testdata`. See [`internal/bankcsv/testdata/synthetic`](../internal/bankcsv/testdata/synthetic). Git never changes their line endings, because tests depend on their exact bytes. |
 | `Gemfile` and `Gemfile.lock` | [`go.mod`](../go.mod) and `go.sum` | **Used.** `go.sum` contains checksums, not exact versions. Exact versions are in `go.mod`. |
 | `config/database.yml` | `DATABASE_URL` in `.env` | **Used.** |
 
@@ -58,8 +58,11 @@ Comparisons are approximate. Where the tools work differently, the notes explain
 | Blocks and lambdas | Function values and closures | **Used.** Middleware takes a handler and returns a new one. |
 | `Thread.new` | `go fn()` | **Used.** Goroutines are much cheaper than threads. `main.go` runs the server in one. |
 | `Queue` between threads | Channels | **Used.** `serveErr` in `main.go` passes the server's error back to `main`. |
-| `BigDecimal` for money | `int64` pence | **Used** from 1.3. See [decision 0002](decisions/0002-store-money-as-whole-pence.md). |
-| `Time.zone`, `Date` | `time.Time`, PostgreSQL `date` | **1.3.** A Go `time.Time` always has a time zone, so statement dates need care. |
+| `BigDecimal("12.50")` | `money.ParseDecimal("12.50")` returns 1250 pence | **Used.** See [`money.go`](../internal/money/money.go) and [decision 0002](decisions/0002-store-money-as-whole-pence.md). `money.Add` checks for overflow, which plain `+` doesn't. |
+| `CSV.parse(data, headers: true)` | `csv.NewReader` from `encoding/csv` | **Used.** Strict by default, like Ruby's `liberal_parsing: false`. `FieldPos` gives the line where a row starts. See [`parse.go`](../internal/bankcsv/parse.go). |
+| `rescue` that collects `errors.full_messages` | A slice of `Problem` values | **Used.** `bankcsv.Parse` checks every row, then returns all problems together in an `*InvalidFileError`. |
+| `Date.strptime(s, "%d/%m/%Y")` | `civil.Parse("02/01/2006", s)` | **Used.** Go has no date type without a time, so [`civil.Date`](../internal/civil/date.go) adds one. Go layouts show an example date, 2 January 2006, instead of codes like `%d`. |
+| `Time.zone` | `time.Time` with a location | A `time.Time` always has a time zone, so midnight can become the previous day in another zone. Use `civil.Date` for statement dates. |
 
 ### Errors
 
@@ -226,7 +229,7 @@ GRANT SELECT, INSERT ON accounts TO finance_app;
 | `DECIMAL(10,2)` | `numeric(10,2)` | This project uses `bigint` pence instead. |
 | `TINYINT(1)` | `boolean` | |
 | `DATETIME` / `TIMESTAMP` | `timestamptz` | **Used.** Stores a point in time, and shows it in the session's time zone. Avoid `timestamp` without a time zone. |
-| `DATE` | `date` | **1.3.** Used for statement dates. |
+| `DATE` | `date` | **1.5.** Will store statement dates from `civil.Date`. |
 | `ENUM(...)` | `text` with a `CHECK` constraint | **Used** for account types. Easier to change than PostgreSQL's `ENUM` types. |
 | `JSON` | `jsonb` | Use `jsonb`, which stores data in a format that can be indexed. |
 | No equivalent | Arrays, such as `text[]` | **1.5.** Used to store each CSV row's cells in order. |
@@ -316,7 +319,7 @@ The browser never calls Go directly. Client Components call `/api/...` on Next.j
 | FactoryBot | Plain helper functions | **Used.** `newAccountsAPI` in [`accounts_test.go`](../internal/httpapi/accounts_test.go) sets up an API with a real test database. |
 | `bundle exec rspec` | `go test ./...` | **Used.** `-run TestName` runs matching tests only. |
 | `parallel_tests` | `t.Parallel()` | **Used.** Each database test uses its own database, so tests can run together. |
-| No equivalent | Fuzz tests | **1.3.** Go generates inputs to find crashes in the CSV and money parsers. |
+| No equivalent | Fuzz tests | **Used.** Go generates inputs to find crashes and broken rules. `go test` only runs the saved examples. Add `-fuzz FuzzParse -fuzztime 60s` to search for new problems. See `FuzzParse` in [`parse_test.go`](../internal/bankcsv/parse_test.go). |
 | No equivalent | `go test -race` | **Used** in CI. Finds goroutines changing the same data without synchronisation. |
 
 ## Tools

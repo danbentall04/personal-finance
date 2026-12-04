@@ -116,8 +116,9 @@ See [decision 0002](decisions/0002-store-money-as-whole-pence.md) for the reason
 
 ### Dates
 
-- Store statement dates as PostgreSQL `date` values, with no time zone conversion.
-- Each bank profile sets its exact date format. Never guess whether a date is day-first or month-first.
+- Store statement dates as PostgreSQL `date` values, with no time zone conversion. In Go, use `civil.Date`, which has no time or time zone.
+- Each bank profile sets its exact date format. Never guess whether a date is day-first or month-first. Reject dates that don't exactly match the format, such as `5/1/2026` for `DD/MM/YYYY`.
+- Reject dates before 1990 or after 2099, as they're almost certainly a format mistake.
 - If an export has both transaction and posting dates, keep both. Monthly reports must always use the same one ([question 3](#open-questions)).
 
 ## CSV import
@@ -290,6 +291,22 @@ The rules in `CLAUDE.md` always apply. Phase 1 also needs to:
 - Use separate database users for migrations and the app, with only the permissions each needs. PostgreSQL's default public access is removed, so each migration must give the app any access it needs.
 - Run database tests on a separate, temporary PostgreSQL server that doesn't share any data with development.
 - Use only synthetic data during development. Before importing real data, check that the local disk and any backups are encrypted, and that restoring a backup works.
+
+### Real data
+
+Real financial data has its own database, separate from development and tests:
+
+| Database | Contains | Can be reset? | Backed up? |
+| --- | --- | --- | --- |
+| Development | Synthetic data only | Yes, at any time | No |
+| Tests | Temporary synthetic data | Deleted when the server stops | No |
+| Real data | The developer's real finances | **Never** | Yes, encrypted, with restores tested |
+
+- Each has its own Docker Compose project, volume, port and passwords. Commands for one, such as `docker compose down -v`, can't affect the others.
+- The real-data database has a separate settings file that Git ignores. The app uses development settings unless the real-data settings are chosen.
+- Test migrations against the development database first. Make a backup before running them against the real-data database.
+- Automated tests never connect to the real-data database. Claude doesn't connect to it or change it without the developer's approval.
+- A deployed server would replace the real-data database on this computer, but the same rules would apply.
 
 Localhost-only access doesn't replace authentication. Strong authentication is required before the app is available from anywhere else.
 

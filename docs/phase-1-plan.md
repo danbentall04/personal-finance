@@ -2,13 +2,13 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoint 1.1 is finished. Checkpoint 1.2 is built and tested locally, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1, 1.2 and 1.3 are finished. Checkpoint 1.4 is next. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
-| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), then one branch per checkpoint |
+| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), then one branch per checkpoint |
 | 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
 | 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
 | 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
@@ -49,6 +49,7 @@ cmd/
   migrate/             Migration command
 internal/
   bankcsv/             CSV parsing, bank profiles and testdata/
+  civil/               Dates without a time or time zone
   config/              Settings from environment variables
   httpapi/             Routes, request checks and JSON responses
   imports/             Import preview and saving
@@ -118,7 +119,7 @@ Date,Description,Amount,Balance,Account Number
 - [x] Add a Next.js proxy route for browser requests, using only a fixed Go API address from the server's configuration. Limit request sizes, only forward the headers needed and pass on `Origin` unchanged. Check `Host` for both pages and API requests. `proxy.ts` checks pages, and the Route Handler checks API requests, because `proxy.ts` would store request bodies in memory and silently cut off large ones.
 - [x] Let server-rendered pages read from Go directly. Don't cache financial data in Next.js, and turn off Next.js telemetry. Cache Components is on, so nothing is cached unless it uses `"use cache"`, which financial data never does.
 - [x] Add a page to create and list accounts, including loading, empty and error states.
-- [ ] Add frontend type checks, linting, tests and a production build to CI.
+- [x] Add frontend type checks, linting, tests and a production build to CI.
 
 **Done when:** an account created in the browser is still there after restarting the app. Automated tests check `Host` and `Origin` through Next.js and directly against Go.
 
@@ -126,26 +127,29 @@ Date,Description,Amount,Balance,Account Number
 
 This checkpoint is plain Go code, without HTTP or a database.
 
-- [ ] Convert amount text directly to `int64` pence, and check calculations for overflow. Cover the largest and smallest allowed values.
-- [ ] Parse dates using the profile's exact format. Use `YYYY-MM-DD` in JSON and PostgreSQL `date` values, without time zone conversion.
-- [ ] Add the `synthetic` profile. Check the headers, text encoding, number of columns and row limit. Reject NUL characters, which PostgreSQL text can't store.
-- [ ] Use Go's `encoding/csv` with strict quoting. A row's number is the line where it starts in the file, so errors are still correct after blank lines or line breaks inside quotes. Go changes CRLF to LF inside quoted cells, so saved cells contain the parsed value, not the original bytes.
-- [ ] Remove excluded columns before rows reach the code that saves them.
-- [ ] Collect validation errors across the file where possible. Return up to 100, plus the total. If broken CSV syntax makes later rows unreliable, stop at that error. Errors include the row, field and reason, but never the cell value.
-- [ ] Add table-driven tests, synthetic fixtures and fuzz tests for money and CSV parsing.
+- [x] Convert amount text directly to `int64` pence, and check calculations for overflow. Cover the largest and smallest allowed values.
+- [x] Parse dates using the profile's exact format. Use `YYYY-MM-DD` in JSON. `civil.Date` stores dates without a time or time zone, so they can't change day when converted. Saving them as PostgreSQL `date` values is part of 1.5.
+- [x] Add the `synthetic` profile. Check the headers, text encoding, number of columns and row limit. Reject NUL characters, which PostgreSQL text can't store. Dates must be between 1990 and 2099, as anything else is almost certainly a format mistake.
+- [x] Use Go's `encoding/csv` with strict quoting. A row's number is the line where it starts in the file, so errors are still correct after blank lines or line breaks inside quotes. Go changes CRLF to LF inside quoted cells, so saved cells contain the parsed value, not the original bytes.
+- [x] Remove excluded columns before rows reach the code that saves them.
+- [x] Collect validation errors across the file where possible. Return up to 100, plus the total. If broken CSV syntax makes later rows unreliable, stop at that error. Errors include the row, field and reason, but never the cell value.
+- [x] Add table-driven tests, synthetic fixtures and fuzz tests for money and CSV parsing.
 
 **Done when:** valid fixtures produce the expected rows, and invalid files return safe, useful errors. Fuzz tests haven't found any crashes.
 
 ### 1.4 Import preview
 
-- [ ] Add API routes to list bank profiles and preview an import.
-- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
-- [ ] Show the number of transactions, total money in and out, first and last dates, any skipped rows and any errors. Reject files with no transactions.
+- [ ] Add a list of supported profiles to `bankcsv`, which only contains `synthetic` for now. Add API routes to list profiles and preview an import.
+- [ ] Limit the whole request, not just the file, in both Next.js and Go. Allow a little extra for form data. The Next.js proxy currently has one 64 KB limit (`maxBodyBytes` in `web/src/lib/api-proxy.ts`), so give only the upload routes a higher limit. Set Go's multipart memory limit high enough to keep allowed uploads in memory, and always clean up the form.
+- [ ] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
+- [ ] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
 - [ ] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
 - [ ] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
 - [ ] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
 
 The preview can only check imports after the `imports` table is added, so create that table here. Add the other tables in 1.5.
+
+`bankcsv` can't skip rows yet, and the synthetic format doesn't need to. When a real bank format has rows to skip, such as totals, add that feature and show how many were skipped in the preview.
 
 **Done when:** previewing a file shows the correct totals or errors and doesn't save anything.
 
@@ -160,6 +164,8 @@ The preview can only check imports after the `imports` table is added, so create
 | `transactions` | Account, date, original description, `amount_pence`, currency and time created |
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
+- [ ] Save `civil.Date` values as PostgreSQL `date` values, using a sqlc type override or conversion functions. Test that dates stay the same when the computer or database uses another time zone.
+- [ ] Save source records from `bankcsv.File.Header` and each `Row.Cells`, and save the profile name and `ProfileVersion` with the import. Excluded columns are already removed.
 - [ ] Only allow `finance_app` to read and insert imports, source records and source links, not update or delete them. Test these permissions.
 - [ ] On confirmation, check the whole file again, then do the following in one database transaction:
   1. Lock the account row.
@@ -208,11 +214,17 @@ The preview can only check imports after the `imports` table is added, so create
 ### 2B. First real bank format
 
 - [ ] Add a profile for the bank, and test it using synthetic files that match its format.
-- [ ] Before importing real data, check that the disk storing Docker's data is encrypted. Make an encrypted database backup outside the repo, then restore it to a separate database and check it.
-- [ ] Stop resetting the development database once it contains real data. Use new migrations for every change, and make a backup before running them. Automated tests must never use this database.
-- [ ] Import real statements locally, including overlapping exports. Compare transaction counts and totals with the bank. Keep real statements, results and screenshots out of the repo and AI chats.
+- [ ] Add a separate database for real data, so development work can never change or delete it. See [real data](design.md#real-data) in the design:
+  - Add `compose.live.yaml` with its own project name, `personal-finance-live`. It uses the same PostgreSQL settings as development, but has its own volume, port and passwords.
+  - Add a way to choose the settings file, so the API and migrations can use real-data settings from a separate file, such as `.env.live`, that Git ignores. Development stays the default.
+  - Show a clear "Real data" label in the frontend when it uses the real-data database, so the two can't be confused.
+- [ ] Add a backup script for the real-data database. It exports the database with `pg_dump`, encrypts the backup and stores it outside the repo and Docker. It must not leave an unencrypted copy behind.
+- [ ] Add a restore check. Restore a backup into a temporary database, compare its row counts with the real-data database, then delete it.
+- [ ] Before importing real data, check that the disk storing Docker's data is encrypted. Then make a backup and check that it can be restored.
+- [ ] Document how to use real data in the README, including how to run migrations, make backups and restore them. Add rules to `CLAUDE.md` so Claude never connects to or changes the real-data database without the developer's approval.
+- [ ] Import real statements into the real-data database, including overlapping exports. Compare transaction counts and totals with the bank. Keep real statements, results and screenshots out of the repo and AI chats.
 
-**Done when:** the real imports match the bank's records, overlapping files work correctly, and the database can be restored from a backup. If there's a problem, fix it before slice 3 and test it using made-up data.
+**Done when:** real data is only in the real-data database, and resetting the development database doesn't affect it. The real imports match the bank's records, overlapping files work correctly, and a backup has been restored and checked. If there's a problem, fix it before slice 3 and test it using made-up data.
 
 ## Slice 3: Categories
 
@@ -294,6 +306,6 @@ Only needed if payments to a credit card appear in an imported account, even if 
 | --- | --- |
 | Transactions are missed or duplicated | Reject invalid files, review unclear matches, use database checks and compare totals with the bank |
 | The real CSV format doesn't suit the design | Describe the format before slice 2 and test it before slice 3 |
-| Real data is exposed or lost | Use synthetic test data, keep financial data out of logs, encrypt storage and backups, and test restoring them |
+| Real data is exposed or lost | Use synthetic test data, keep financial data out of logs, encrypt storage and backups, and test restoring them. Keep real data in its own database, separate from development and tests. |
 | Totals look right but are wrong | Compare reports with results calculated by hand, link totals to transactions and show incomplete data |
 | Slice 1 grows too large | Finish each checkpoint before starting the next, and move extra features to later slices |
