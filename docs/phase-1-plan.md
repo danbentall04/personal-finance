@@ -2,13 +2,13 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoint 1.1 is finished, and CI passes on GitHub. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoint 1.1 is finished. Checkpoint 1.2 is built and tested locally, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
-| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` |
+| 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), then one branch per checkpoint |
 | 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
 | 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
 | 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
@@ -112,12 +112,12 @@ Date,Description,Amount,Balance,Account Number
 
 ### 1.2 Accounts, from database to browser
 
-- [ ] Add accounts with a name, type (`current` or `credit_card`) and currency (`GBP` only). Add manual savings accounts in slice 4.
-- [ ] Add API routes to create and list accounts. Use database-generated `bigint` IDs, and return them as strings in JSON.
-- [ ] Create the Next.js app with strict TypeScript. Use `http://127.0.0.1:3000` everywhere, and make both the development and production servers listen only on `127.0.0.1`. Adjust the development server's origin settings if needed. `localhost` and `127.0.0.1` count as different origins.
-- [ ] Add a Next.js proxy route for browser requests, using only a fixed Go API address from the server's configuration. Limit request sizes, only forward the headers needed and pass on `Origin` unchanged. Check `Host` for both pages and API requests.
-- [ ] Let server-rendered pages read from Go directly. Don't cache financial data in Next.js, and turn off Next.js telemetry.
-- [ ] Add a page to create and list accounts, including loading, empty and error states.
+- [x] Add accounts with a name, type (`current` or `credit_card`) and currency (`GBP` only). Add manual savings accounts in slice 4.
+- [x] Add API routes to create and list accounts. Use database-generated `bigint` IDs, and return them as strings in JSON.
+- [x] Create the Next.js app with strict TypeScript. Use `http://127.0.0.1:3000` everywhere, and make both the development and production servers listen only on `127.0.0.1`. Adjust the development server's origin settings if needed. `localhost` and `127.0.0.1` count as different origins.
+- [x] Add a Next.js proxy route for browser requests, using only a fixed Go API address from the server's configuration. Limit request sizes, only forward the headers needed and pass on `Origin` unchanged. Check `Host` for both pages and API requests. `proxy.ts` checks pages, and the Route Handler checks API requests, because `proxy.ts` would store request bodies in memory and silently cut off large ones.
+- [x] Let server-rendered pages read from Go directly. Don't cache financial data in Next.js, and turn off Next.js telemetry. Cache Components is on, so nothing is cached unless it uses `"use cache"`, which financial data never does.
+- [x] Add a page to create and list accounts, including loading, empty and error states.
 - [ ] Add frontend type checks, linting, tests and a production build to CI.
 
 **Done when:** an account created in the browser is still there after restarting the app. Automated tests check `Host` and `Origin` through Next.js and directly against Go.

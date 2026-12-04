@@ -8,3 +8,8 @@ sql:
         package: db
         out: internal/postgres/db
         sql_package: pgx/v5
+        overrides:
+          # Use Go's time.Time instead of pgx's wrapper type for columns that
+          # can't be null.
+          - db_type: timestamptz
+            go_type: time.Time

@@ -2,8 +2,15 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
+	"mime"
 	"net/http"
 )
+
+// maxJSONBody is the largest JSON request body accepted. File uploads will have
+// their own limit.
+const maxJSONBody = 64 << 10 // 64 KB
 
 // errorResponse is the JSON format for every API error.
 type errorResponse struct {
@@ -16,10 +23,26 @@ type errorBody struct {
 	// Message is safe to show to the user. It must never include imported
 	// values or the text of an internal error.
 	Message string `json:"message"`
+	// Fields lists problems with specific fields. omitempty leaves it out of
+	// the JSON when it's empty.
+	Fields []fieldError `json:"fields,omitempty"`
+}
+
+type fieldError struct {
+	Field  string `json:"field"`
+	Reason string `json:"reason"`
 }
 
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	writeJSON(w, status, errorResponse{Error: errorBody{Code: code, Message: message}})
+}
+
+func writeFieldError(w http.ResponseWriter, field, reason string) {
+	writeJSON(w, http.StatusUnprocessableEntity, errorResponse{Error: errorBody{
+		Code:    "invalid_input",
+		Message: "Check the highlighted fields.",
+		Fields:  []fieldError{{Field: field, Reason: reason}},
+	}})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
@@ -38,6 +61,44 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.WriteHeader(status)
 	// If this fails, the client has usually disconnected.
 	_, _ = w.Write(data)
+}
+
+// readJSON decodes a request body containing one JSON object into dst. If it
+// returns false, it has already sent an error response.
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send the request as JSON.")
+		return false
+	}
+
+	// Stops reading once the limit is reached, so large bodies can't use up
+	// memory.
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBody)
+	dec := json.NewDecoder(r.Body)
+	// Like strong parameters, but it rejects unknown fields instead of
+	// ignoring them.
+	dec.DisallowUnknownFields()
+
+	err = dec.Decode(dst)
+	if err == nil {
+		// Reject anything after the first JSON value.
+		if dec.Decode(&struct{}{}) != io.EOF {
+			err = errors.New("unexpected data after JSON")
+		}
+	}
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request_too_large", "The request is too large.")
+			return false
+		}
+		// Decoding errors can include values from the request, so don't
+		// return or log their text.
+		writeError(w, http.StatusBadRequest, "invalid_json", "The request isn't valid JSON for this action.")
+		return false
+	}
+	return true
 }
 
 // jsonErrors replaces ServeMux's plain-text 404 and 405 responses with JSON.

@@ -15,6 +15,7 @@ import (
 
 	"github.com/danbentall04/personal-finance/internal/config"
 	"github.com/danbentall04/personal-finance/internal/httpapi"
+	"github.com/danbentall04/personal-finance/internal/ledger"
 	"github.com/danbentall04/personal-finance/internal/postgres"
 	"github.com/danbentall04/personal-finance/internal/postgres/db"
 )
@@ -60,6 +61,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			FrontendOrigin: cfg.FrontendOrigin,
 			Logger:         logger,
 			Health:         db.New(pool),
+			Ledger:         ledger.New(pool),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

@@ -3,3 +3,15 @@
 //   sqlc v1.31.1
 
 package db
+
+import (
+	"time"
+)
+
+type Account struct {
+	ID        int64
+	Name      string
+	Type      string
+	Currency  string
+	CreatedAt time.Time
+}
