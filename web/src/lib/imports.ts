@@ -28,6 +28,25 @@ export type Preview = {
   transactions: PreviewTransaction[];
 };
 
+/** A saved import. header is only included for a single import. */
+export type SavedImport = {
+  id: string;
+  accountId: string;
+  profile: string;
+  profileVersion: number;
+  fileHash: string;
+  firstDate: string;
+  lastDate: string;
+  rowCount: number;
+  importedAt: string;
+  header: string[] | null;
+};
+
+export type ConflictCode = "preview_changed" | "import_overlaps";
+
+/** A 409 response from POST /api/imports: why it failed, and the new preview. */
+export type Conflict = { code: ConflictCode; message: string; preview: Preview };
+
 /** A problem with a form field or a row in the file. */
 export type Problem = { line: number | null; field: string; reason: string };
 
@@ -132,6 +151,72 @@ export function parsePreview(value: unknown): Preview {
   };
 }
 
+function parseSavedImport(value: unknown, withHeader: boolean): SavedImport {
+  if (
+    !isRecord(value) ||
+    typeof value.id !== "string" ||
+    !idPattern.test(value.id) ||
+    typeof value.account_id !== "string" ||
+    !idPattern.test(value.account_id) ||
+    typeof value.profile !== "string" ||
+    typeof value.profile_version !== "number" ||
+    typeof value.file_hash !== "string" ||
+    !hexPattern.test(value.file_hash) ||
+    !isDate(value.first_date) ||
+    !isDate(value.last_date) ||
+    typeof value.row_count !== "number" ||
+    !Number.isInteger(value.row_count) ||
+    typeof value.imported_at !== "string"
+  ) {
+    fail("import");
+  }
+  let header: string[] | null = null;
+  if (withHeader) {
+    if (!Array.isArray(value.header) || !value.header.every((h) => typeof h === "string")) {
+      fail("import header");
+    }
+    header = value.header;
+  }
+  return {
+    id: value.id,
+    accountId: value.account_id,
+    profile: value.profile,
+    profileVersion: value.profile_version,
+    fileHash: value.file_hash,
+    firstDate: value.first_date,
+    lastDate: value.last_date,
+    rowCount: value.row_count,
+    importedAt: value.imported_at,
+    header,
+  };
+}
+
+/** Checks the response from GET /api/imports/{id} or a successful POST /api/imports. */
+export function parseImport(value: unknown): SavedImport {
+  return parseSavedImport(value, true);
+}
+
+/** Checks the response from GET /api/imports. */
+export function parseImportList(value: unknown): SavedImport[] {
+  if (!isRecord(value) || !Array.isArray(value.imports)) {
+    fail("import list");
+  }
+  return value.imports.map((i) => parseSavedImport(i, false));
+}
+
+/** Checks a 409 response from POST /api/imports. */
+export function parseConflict(value: unknown): Conflict {
+  if (
+    !isRecord(value) ||
+    !isRecord(value.error) ||
+    (value.error.code !== "preview_changed" && value.error.code !== "import_overlaps") ||
+    typeof value.error.message !== "string"
+  ) {
+    fail("conflict");
+  }
+  return { code: value.error.code, message: value.error.message, preview: parsePreview(value.preview) };
+}
+
 /** Reads problems from an API error response, ignoring anything unexpected. */
 export function parseProblems(value: unknown): { problems: Problem[]; total: number } {
   if (!isRecord(value) || !isRecord(value.error) || !Array.isArray(value.error.fields)) {
@@ -146,6 +231,11 @@ export function parseProblems(value: unknown): { problems: Problem[]; total: num
   });
   const total = typeof value.error.total === "number" ? Math.max(value.error.total, problems.length) : problems.length;
   return { problems, total };
+}
+
+/** Checks that a value is a database ID, such as one from a URL. */
+export function isId(value: string): boolean {
+  return idPattern.test(value) && value.length <= 19;
 }
 
 /** Formats a YYYY-MM-DD date as "5 Jan 2026", without time zone conversion. */

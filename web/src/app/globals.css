@@ -181,6 +181,24 @@ button {
   cursor: pointer;
 }
 
+/* A link that looks like a button, for moving to another page. */
+.button-link {
+  display: inline-block;
+  padding: 0.5rem;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-text);
+  text-decoration: none;
+}
+
+.page-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
 button:disabled {
   opacity: 0.6;
   cursor: wait;

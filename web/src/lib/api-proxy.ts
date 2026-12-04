@@ -14,7 +14,7 @@ export const maxBodyBytes = 64 * 1024;
 export const maxUploadBytes = 5 * 1024 * 1024 + 64 * 1024;
 
 // Only these routes accept files, so only they get the higher limit.
-const uploadPaths = new Set(["/api/imports/preview"]);
+const uploadPaths = new Set(["/api/imports/preview", "/api/imports"]);
 
 /** Returns the largest body allowed for a path. */
 export function bodyLimit(pathname: string): number {

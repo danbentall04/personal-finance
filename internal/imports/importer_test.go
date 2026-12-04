@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,14 +29,15 @@ func validFile(t *testing.T) []byte {
 }
 
 type fixture struct {
-	previewer *Previewer
+	importer  *Importer
+	app       *pgxpool.Pool
 	migrator  *pgxpool.Pool
 	accountID int64
 }
 
 // setup creates a test database with one account. Tests use the app's
-// limited permissions, apart from adding earlier imports, which the app can't
-// do until 1.5.
+// limited permissions. addImport uses the migrator, to add an import with
+// chosen dates and no rows.
 func setup(t *testing.T) fixture {
 	t.Helper()
 	pg := postgrestest.New(t)
@@ -43,7 +45,7 @@ func setup(t *testing.T) fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fixture{previewer: NewPreviewer(pg.App), migrator: pg.Migrator, accountID: account.ID}
+	return fixture{importer: NewImporter(pg.App, slog.New(slog.DiscardHandler)), app: pg.App, migrator: pg.Migrator, accountID: account.ID}
 }
 
 // addImport saves an earlier import directly.
@@ -64,7 +66,7 @@ func (f fixture) addImport(t *testing.T, data []byte, first, last string) int64 
 func TestPreviewReady(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
-	p, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
+	p, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +97,7 @@ func TestPreviewAlreadyImported(t *testing.T) {
 	f := setup(t)
 	id := f.addImport(t, validFile(t), "2026-01-05", "2026-01-06")
 
-	p, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
+	p, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +126,7 @@ func TestPreviewOverlaps(t *testing.T) {
 			// A different file, so it isn't the same import.
 			f.addImport(t, []byte("a different file"), tt.first, tt.last)
 
-			p, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
+			p, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -148,7 +150,7 @@ func TestPreviewIgnoresOtherAccounts(t *testing.T) {
 	}
 	(fixture{migrator: f.migrator, accountID: other.ID}).addImport(t, validFile(t), "2026-01-05", "2026-01-06")
 
-	p, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
+	p, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", validFile(t))
 	if err != nil || p.Status != StatusReady {
 		t.Errorf("Preview() = %s, %v; want ready", p.Status, err)
 	}
@@ -170,13 +172,13 @@ func TestPreviewErrors(t *testing.T) {
 		{"header only", f.accountID, "synthetic", []byte(header), ErrNoTransactions},
 	}
 	for _, tt := range tests {
-		_, err := f.previewer.Preview(t.Context(), tt.accountID, tt.profile, tt.data)
+		_, err := f.importer.Preview(t.Context(), tt.accountID, tt.profile, tt.data)
 		if !errors.Is(err, tt.want) {
 			t.Errorf("%s: error = %v, want %v", tt.name, err, tt.want)
 		}
 	}
 
-	_, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", []byte(header+"bad,row,here,0,0\n"))
+	_, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", []byte(header+"bad,row,here,0,0\n"))
 	var invalid *bankcsv.InvalidFileError
 	if !errors.As(err, &invalid) {
 		t.Errorf("invalid file: error = %v, want an InvalidFileError", err)
@@ -188,11 +190,11 @@ func TestPreviewIDChangesWithResults(t *testing.T) {
 	f := setup(t)
 	data := validFile(t)
 
-	first, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", data)
+	first, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", data)
+	again, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +204,7 @@ func TestPreviewIDChangesWithResults(t *testing.T) {
 
 	// An overlapping import added after the preview changes the result.
 	f.addImport(t, []byte("another file"), "2026-01-06", "2026-01-06")
-	later, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", data)
+	later, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +215,7 @@ func TestPreviewIDChangesWithResults(t *testing.T) {
 	// A file that differs only in a column that isn't stored still has a
 	// different hash, so its ID differs too.
 	changed := []byte(strings.Replace(string(data), "00000000", "00000001", 1))
-	other, err := f.previewer.Preview(t.Context(), f.accountID, "synthetic", changed)
+	other, err := f.importer.Preview(t.Context(), f.accountID, "synthetic", changed)
 	if err != nil {
 		t.Fatal(err)
 	}

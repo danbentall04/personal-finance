@@ -276,6 +276,25 @@ These are the main operations. Decide the exact request and response formats whi
 - Repeating a confirmed import returns the existing import instead of creating another.
 - Paginate transaction lists.
 
+### Import routes
+
+These are the formats built in slice 1. IDs and amounts are strings, dates are `YYYY-MM-DD` and times are UTC.
+
+| Route | Request | Responses |
+| --- | --- | --- |
+| `GET /api/import-profiles` | | `200` with `{"profiles": [{name, label, version}]}` |
+| `POST /api/imports/preview` | Multipart form with `account_id`, `profile` and `file` | `200` with a preview. `422` with `invalid_input` (one field) or `invalid_file` (row problems). |
+| `POST /api/imports` | The same form, plus the `preview_id` from the preview | `201` with the new import, or `200` with the existing import if the file was already imported. `409` with `import_overlaps` or `preview_changed`, and the new preview. `422` as for the preview. |
+| `GET /api/imports` | Optional `?account_id=` | `200` with `{"imports": [...]}`, newest first and without headers. Not paginated in slice 1. |
+| `GET /api/imports/{id}` | | `200` with the import, including its saved headers, or `404` |
+
+- **Preview:** `preview_id`, `account_id`, `profile`, `profile_version`, `file_hash`, `status` (`ready`, `already_imported` or `overlaps`), `existing_import` (`{id, first_date, last_date, imported_at}` or `null`), `currency`, `money_in`, `money_out` (negative), `first_date`, `last_date` and `transactions` (`[{line, date, description, amount}]`).
+- **Import:** `id`, `account_id`, `profile`, `profile_version`, `file_hash`, `first_date`, `last_date`, `row_count`, `imported_at`, and `header` for a single import.
+- **Conflict:** the usual error format with the new preview added: `{"error": {"code", "message"}, "preview": {...}}`. `import_overlaps` takes priority over `preview_changed`.
+- **Row problems:** `{"error": {"code": "invalid_file", "message", "fields": [{line, field, reason}], "total"}}`, with up to 100 problems. Reasons never include values from the file.
+
+Confirming locks the account with `pg_advisory_xact_lock`, then repeats every check before saving, so simultaneous confirmations for one account can't both save. The import, source records, transactions and links are saved in one database transaction.
+
 ## Security in Phase 1
 
 The rules in `CLAUDE.md` always apply. Phase 1 also needs to:

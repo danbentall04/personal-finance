@@ -20,7 +20,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           </Link>
           <nav aria-label="Main">
             <Link href="/accounts">Accounts</Link>
-            <Link href="/imports/new">Import</Link>
+            <Link href="/imports">Imports</Link>
           </nav>
         </header>
         {children}

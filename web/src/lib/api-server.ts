@@ -3,13 +3,14 @@
 import "server-only";
 
 import { parseAccountList, type Account } from "./accounts";
-import { parseProfiles, type Profile } from "./imports";
+import { isId, parseImport, parseImportList, parseProfiles, type Profile, type SavedImport } from "./imports";
 import { loadSettings } from "./settings";
 
 const settings = loadSettings();
 const timeoutMs = 10_000;
 
-export type Result<T> = { ok: true; data: T } | { ok: false };
+/** notFound is true when the API returned 404. */
+export type Result<T> = { ok: true; data: T } | { ok: false; notFound: boolean };
 
 /**
  * Reads a GET route from the Go API and checks the response. Returns
@@ -23,11 +24,11 @@ async function getFromApi<T>(path: string, parse: (value: unknown) => T): Promis
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
-      return { ok: false };
+      return { ok: false, notFound: response.status === 404 };
     }
     return { ok: true, data: parse(await response.json()) };
   } catch {
-    return { ok: false };
+    return { ok: false, notFound: false };
   }
 }
 
@@ -39,4 +40,17 @@ export function getAccounts(): Promise<Result<Account[]>> {
 /** Lists the supported bank formats. */
 export function getProfiles(): Promise<Result<Profile[]>> {
   return getFromApi("/api/import-profiles", parseProfiles);
+}
+
+/** Lists saved imports, newest first. */
+export function getImports(): Promise<Result<SavedImport[]>> {
+  return getFromApi("/api/imports", parseImportList);
+}
+
+/** Reads one saved import. id usually comes from the URL, so it's checked first. */
+export async function getImport(id: string): Promise<Result<SavedImport>> {
+  if (!isId(id)) {
+    return { ok: false, notFound: true };
+  }
+  return getFromApi(`/api/imports/${id}`, parseImport);
 }

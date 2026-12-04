@@ -1,28 +1,53 @@
 "use client";
 
 // Runs in the browser. It sends the file to /api/imports/preview through the
-// Next.js proxy and shows the result. Nothing is saved. Confirming is added in
-// 1.5.
+// Next.js proxy and shows the result, without saving anything. Confirming sends
+// the same file again to /api/imports with the preview ID, so no unconfirmed
+// upload is stored on the server.
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { accountTypes, type Account } from "@/lib/accounts";
-import { formatDate, parsePreview, parseProblems, type Preview, type Problem, type Profile } from "@/lib/imports";
+import {
+  formatDate,
+  parseConflict,
+  parseImport,
+  parsePreview,
+  parseProblems,
+  type Preview,
+  type Problem,
+  type Profile,
+  type SavedImport,
+} from "@/lib/imports";
 import { formatPence } from "@/lib/money";
 
 const maxFileBytes = 5 * 1024 * 1024;
 const shownTransactions = 100;
 
 type Result =
-  | { kind: "preview"; preview: Preview }
+  // changed explains why a confirmation was refused and the preview replaced.
+  | { kind: "preview"; preview: Preview; changed?: string }
+  | { kind: "saved"; saved: SavedImport; created: boolean }
   | { kind: "problems"; message: string; problems: Problem[]; total: number }
   | { kind: "error"; message: string };
+
+/** The form values that were previewed, kept so the same file can be sent again. */
+type Chosen = { accountId: string; profile: string; file: File };
 
 type Props = { accounts: Account[]; profiles: Profile[] };
 
 export function ImportPreviewForm({ accounts, profiles }: Props) {
   const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
+  const [chosen, setChosen] = useState<Chosen | null>(null);
+
+  // Any change to the form makes the preview out of date.
+  function onChange() {
+    setResult(null);
+    setChosen(null);
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,12 +65,14 @@ export function ImportPreviewForm({ accounts, profiles }: Props) {
 
     setPending(true);
     setResult(null);
+    setChosen(null);
     try {
       // The browser sets the multipart Content-Type and length.
       const response = await fetch("/api/imports/preview", { method: "POST", body: data });
       const body: unknown = await response.json().catch(() => null);
       if (response.ok) {
         setResult({ kind: "preview", preview: parsePreview(body) });
+        setChosen({ accountId: String(data.get("account_id")), profile: String(data.get("profile")), file });
       } else if (response.status === 422) {
         const { problems, total } = parseProblems(body);
         setResult({ kind: "problems", message: "The file can't be imported.", problems, total });
@@ -61,9 +88,43 @@ export function ImportPreviewForm({ accounts, profiles }: Props) {
     }
   }
 
+  async function onConfirm(preview: Preview) {
+    if (!chosen) {
+      return;
+    }
+    const data = new FormData();
+    data.set("account_id", chosen.accountId);
+    data.set("profile", chosen.profile);
+    data.set("preview_id", preview.previewId);
+    data.set("file", chosen.file);
+
+    setConfirming(true);
+    try {
+      const response = await fetch("/api/imports", { method: "POST", body: data });
+      const body: unknown = await response.json().catch(() => null);
+      if (response.status === 201 || response.status === 200) {
+        setResult({ kind: "saved", saved: parseImport(body), created: response.status === 201 });
+        setChosen(null);
+      } else if (response.status === 409) {
+        const conflict = parseConflict(body);
+        setResult({ kind: "preview", preview: conflict.preview, changed: conflict.message });
+      } else if (response.status === 422) {
+        const { problems, total } = parseProblems(body);
+        setResult({ kind: "problems", message: "The file can't be imported.", problems, total });
+        setChosen(null);
+      } else {
+        setResult({ kind: "preview", preview, changed: "The file couldn't be imported. Try again." });
+      }
+    } catch {
+      setResult({ kind: "preview", preview, changed: "The file couldn't be imported. Check that the API is running." });
+    } finally {
+      setConfirming(false);
+    }
+  }
+
   return (
     <>
-      <form onSubmit={onSubmit} className="form" noValidate>
+      <form onSubmit={onSubmit} onChange={onChange} className="form" noValidate>
         <div className="field">
           <label htmlFor="account_id">Account</label>
           <select id="account_id" name="account_id" required>
@@ -91,17 +152,26 @@ export function ImportPreviewForm({ accounts, profiles }: Props) {
           <input id="file" name="file" type="file" accept=".csv,text/csv" required />
         </div>
 
-        <button type="submit" disabled={pending}>
-          {pending ? "Checking…" : "Check file"}
+        <button type="submit" disabled={pending || confirming}>
+          {pending ? "Previewing…" : "Preview import"}
         </button>
       </form>
 
-      <div aria-live="polite">{result && <ResultView result={result} />}</div>
+      <div aria-live="polite">
+        {result && <ResultView result={result} confirming={confirming} onConfirm={chosen ? onConfirm : null} />}
+      </div>
     </>
   );
 }
 
-function ResultView({ result }: { result: Result }) {
+type ResultViewProps = {
+  result: Result;
+  confirming: boolean;
+  /** null when there's no file to send again. */
+  onConfirm: ((preview: Preview) => void) | null;
+};
+
+function ResultView({ result, confirming, onConfirm }: ResultViewProps) {
   if (result.kind === "error") {
     return (
       <p role="alert" className="error">
@@ -112,7 +182,28 @@ function ResultView({ result }: { result: Result }) {
   if (result.kind === "problems") {
     return <ProblemList message={result.message} problems={result.problems} total={result.total} />;
   }
-  return <PreviewView preview={result.preview} />;
+  if (result.kind === "saved") {
+    return <SavedView saved={result.saved} created={result.created} />;
+  }
+  return (
+    <PreviewView preview={result.preview} changed={result.changed} confirming={confirming} onConfirm={onConfirm} />
+  );
+}
+
+function SavedView({ saved, created }: { saved: SavedImport; created: boolean }) {
+  return (
+    <section aria-labelledby="saved-heading">
+      <h2 id="saved-heading">{created ? "Import saved" : "Already imported"}</h2>
+      <p className={created ? "success" : "warning"}>
+        {created
+          ? `Saved ${saved.rowCount} transactions from ${formatDate(saved.firstDate)} to ${formatDate(saved.lastDate)}.`
+          : "This file was already imported, so nothing new was saved."}
+      </p>
+      <p>
+        <Link href={`/imports/${saved.id}`}>View the import</Link>
+      </p>
+    </section>
+  );
 }
 
 function ProblemList({ message, problems, total }: { message: string; problems: Problem[]; total: number }) {
@@ -150,17 +241,27 @@ function ProblemList({ message, problems, total }: { message: string; problems: 
   );
 }
 
-function PreviewView({ preview }: { preview: Preview }) {
+type PreviewViewProps = {
+  preview: Preview;
+  changed?: string | undefined;
+  confirming: boolean;
+  onConfirm: ((preview: Preview) => void) | null;
+};
+
+function PreviewView({ preview, changed, confirming, onConfirm }: PreviewViewProps) {
   const count = preview.transactions.length;
   const existing = preview.existingImport;
 
   return (
     <section aria-labelledby="preview-heading">
-      <h2 id="preview-heading">Preview</h2>
+      <h2 id="preview-heading">{changed ? "Updated preview" : "Preview"}</h2>
 
-      {preview.status === "ready" && (
-        <p className="success">This file can be imported. Saving imports is added in the next update.</p>
+      {changed && (
+        <p role="alert" className="error">
+          {changed}
+        </p>
       )}
+      {preview.status === "ready" && <p className="success">This file can be imported.</p>}
       {preview.status === "already_imported" && existing && (
         <p className="warning">
           This file was already imported on {formatDate(existing.importedAt.slice(0, 10))}. Importing it again
@@ -186,6 +287,14 @@ function PreviewView({ preview }: { preview: Preview }) {
         <dt>Money out</dt>
         <dd>{formatPence(preview.moneyOut, { absolute: true })}</dd>
       </dl>
+
+      {preview.status === "ready" && onConfirm && (
+        <p>
+          <button type="button" onClick={() => onConfirm(preview)} disabled={confirming}>
+            {confirming ? "Importing…" : "Confirm import"}
+          </button>
+        </p>
+      )}
 
       <table>
         <thead>

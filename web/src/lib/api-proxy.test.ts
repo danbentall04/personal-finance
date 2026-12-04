@@ -151,6 +151,8 @@ describe("forwardToApi", () => {
 
   test("allows larger bodies only for uploads", async () => {
     assert.equal(bodyLimit("/api/imports/preview"), maxUploadBytes);
+    assert.equal(bodyLimit("/api/imports"), maxUploadBytes);
+    assert.equal(bodyLimit("/api/imports/1"), maxBodyBytes);
     assert.equal(bodyLimit("/api/accounts"), maxBodyBytes);
     assert.equal(bodyLimit("/api/imports/preview/"), maxBodyBytes);
 

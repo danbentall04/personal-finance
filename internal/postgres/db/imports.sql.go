@@ -12,6 +12,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const createImport = `-- name: CreateImport :one
+INSERT INTO imports (account_id, profile, profile_version, file_hash, header, first_date, last_date, row_count)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, created_at
+`
+
+type CreateImportParams struct {
+	AccountID      int64
+	Profile        string
+	ProfileVersion int32
+	FileHash       []byte
+	Header         []string
+	FirstDate      pgtype.Date
+	LastDate       pgtype.Date
+	RowCount       int32
+}
+
+type CreateImportRow struct {
+	ID        int64
+	CreatedAt time.Time
+}
+
+func (q *Queries) CreateImport(ctx context.Context, arg CreateImportParams) (CreateImportRow, error) {
+	row := q.db.QueryRow(ctx, createImport,
+		arg.AccountID,
+		arg.Profile,
+		arg.ProfileVersion,
+		arg.FileHash,
+		arg.Header,
+		arg.FirstDate,
+		arg.LastDate,
+		arg.RowCount,
+	)
+	var i CreateImportRow
+	err := row.Scan(&i.ID, &i.CreatedAt)
+	return i, err
+}
+
 const findImportByHash = `-- name: FindImportByHash :one
 SELECT id, first_date, last_date, created_at
 FROM imports
@@ -76,4 +114,80 @@ func (q *Queries) FindOverlappingImport(ctx context.Context, arg FindOverlapping
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const getImport = `-- name: GetImport :one
+SELECT id, account_id, profile, profile_version, file_hash, header, first_date, last_date, row_count, created_at
+FROM imports
+WHERE id = $1
+`
+
+func (q *Queries) GetImport(ctx context.Context, id int64) (Import, error) {
+	row := q.db.QueryRow(ctx, getImport, id)
+	var i Import
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Profile,
+		&i.ProfileVersion,
+		&i.FileHash,
+		&i.Header,
+		&i.FirstDate,
+		&i.LastDate,
+		&i.RowCount,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const listImports = `-- name: ListImports :many
+SELECT id, account_id, profile, profile_version, file_hash, header, first_date, last_date, row_count, created_at
+FROM imports
+WHERE $1::bigint IS NULL OR account_id = $1
+ORDER BY created_at DESC, id DESC
+`
+
+// Newest first. A null account_id lists imports for every account. There are
+// only a few dozen imports, so the list isn't paginated.
+func (q *Queries) ListImports(ctx context.Context, accountID pgtype.Int8) ([]Import, error) {
+	rows, err := q.db.Query(ctx, listImports, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Import
+	for rows.Next() {
+		var i Import
+		if err := rows.Scan(
+			&i.ID,
+			&i.AccountID,
+			&i.Profile,
+			&i.ProfileVersion,
+			&i.FileHash,
+			&i.Header,
+			&i.FirstDate,
+			&i.LastDate,
+			&i.RowCount,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAccount = `-- name: LockAccount :exec
+SELECT pg_advisory_xact_lock($1::bigint)
+`
+
+// Waits until no other transaction holds the account's lock. It's released
+// when the transaction ends. It's the only advisory lock in the app, so the
+// account ID is the key.
+func (q *Queries) LockAccount(ctx context.Context, accountID int64) error {
+	_, err := q.db.Exec(ctx, lockAccount, accountID)
+	return err
 }

@@ -37,7 +37,7 @@ func newImportsAPI(t *testing.T) importsAPI {
 	var logs bytes.Buffer
 	cfg := testConfig(&logs, nil)
 	cfg.Ledger = ledger.New(pool)
-	cfg.Previewer = imports.NewPreviewer(pool)
+	cfg.Importer = imports.NewImporter(pool, cfg.Logger)
 	return importsAPI{handler: New(cfg), accountID: fmt.Sprint(account.ID), logs: &logs}
 }
 
@@ -71,8 +71,13 @@ func multipartBody(t *testing.T, parts ...part) (io.Reader, string) {
 
 func (a importsAPI) preview(t *testing.T, parts ...part) *httptest.ResponseRecorder {
 	t.Helper()
+	return a.post(t, "/api/imports/preview", parts...)
+}
+
+func (a importsAPI) post(t *testing.T, path string, parts ...part) *httptest.ResponseRecorder {
+	t.Helper()
 	body, contentType := multipartBody(t, parts...)
-	r := httptest.NewRequest("POST", "/api/imports/preview", body)
+	r := httptest.NewRequest("POST", path, body)
 	r.Host = testHost
 	r.Header.Set("Origin", testOrigin)
 	r.Header.Set("Content-Type", contentType)

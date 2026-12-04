@@ -29,19 +29,19 @@ type Config struct {
 	Logger         *slog.Logger
 	Health         healthChecker
 	Ledger         *ledger.Ledger
-	Previewer      *imports.Previewer
+	Importer       *imports.Importer
 }
 
 type api struct {
-	logger    *slog.Logger
-	health    healthChecker
-	ledger    *ledger.Ledger
-	previewer *imports.Previewer
+	logger   *slog.Logger
+	health   healthChecker
+	ledger   *ledger.Ledger
+	importer *imports.Importer
 }
 
 // New returns the API's HTTP handler.
 func New(cfg Config) http.Handler {
-	a := &api{logger: cfg.Logger, health: cfg.Health, ledger: cfg.Ledger, previewer: cfg.Previewer}
+	a := &api{logger: cfg.Logger, health: cfg.Health, ledger: cfg.Ledger, importer: cfg.Importer}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", a.getHealth)
@@ -49,6 +49,9 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/accounts", a.createAccount)
 	mux.HandleFunc("GET /api/import-profiles", a.listProfiles)
 	mux.HandleFunc("POST /api/imports/preview", a.previewImport)
+	mux.HandleFunc("POST /api/imports", a.confirmImport)
+	mux.HandleFunc("GET /api/imports", a.listImports)
+	mux.HandleFunc("GET /api/imports/{id}", a.getImport)
 
 	return protect(cfg, jsonErrors(mux))
 }
