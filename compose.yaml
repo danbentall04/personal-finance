@@ -1,0 +1,22 @@
+# Local development database.
+# WARNING: "docker compose down -v" permanently deletes its data.
+name: personal-finance
+
+services:
+  postgres:
+    extends:
+      file: db/postgres.base.yaml
+      service: postgres
+    environment:
+      POSTGRES_DB: finance
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      FINANCE_MIGRATOR_PASSWORD: ${FINANCE_MIGRATOR_PASSWORD:?Set FINANCE_MIGRATOR_PASSWORD in .env}
+      FINANCE_APP_PASSWORD: ${FINANCE_APP_PASSWORD:?Set FINANCE_APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # From version 18, the image stores its data in a subdirectory of this path.
+      - postgres-data:/var/lib/postgresql
+
+volumes:
+  postgres-data:

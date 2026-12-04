@@ -8,7 +8,29 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**The Phase 1 design is a draft, and nothing has been built.** The open questions for slice 1 (first import) are settled, so it's next. There is no application code yet, so there are no build, test or run commands. Add them here when they exist, and keep this section current.
+**Slice 1 (first import) is in progress.** Checkpoint 1.1 (project foundations) is finished. Checkpoint 1.2 (accounts) is next. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+
+## Commands
+
+Run these in PowerShell from the repo root. See [README.md](README.md) for first-time setup.
+
+| Task | Command |
+| --- | --- |
+| Start the development database | `docker compose up -d --wait` |
+| Run or check migrations | `go run ./cmd/migrate up` or `go run ./cmd/migrate status` |
+| Start the API | `go run ./cmd/api` |
+| Start the test database server (needed for tests) | `docker compose -f compose.test.yaml up -d --wait` |
+| Run all tests | `go test ./...` |
+| Run one test | `go test ./internal/httpapi -run TestOriginCheck` |
+| Check code | `gofmt -l .`, `go vet ./...`, `go mod tidy -diff` and `go tool govulncheck ./...` |
+| Update sqlc code | `docker run --rm -v "${PWD}:/src" -w /src sqlc/sqlc:1.31.1 generate` (use `diff` to only check it) |
+
+- **Never run `docker compose down -v` without the developer's approval.** It deletes the development database.
+- Don't edit `internal/postgres/db/`, as sqlc generates it. Don't change migrations that have been applied. Add a new one instead.
+- Each migration must give `finance_app` only the permissions it needs. Test application queries using `postgrestest.New(t).App`, so missing permissions cause the test to fail.
+- Log database errors using `postgres.ErrorAttr`, never directly. Return API errors using `writeError`.
+- `GET` and `HEAD` handlers must never change data, as they skip the `Origin` check.
+- Use `127.0.0.1`, not `localhost`.
 
 ## Documentation
 
@@ -16,6 +38,8 @@ Read these when they're relevant, not at the start of every session:
 
 - [docs/brief.md](docs/brief.md): the full product vision, with feature details and examples. Read it when planning a feature or phase.
 - [docs/design.md](docs/design.md): the current design, build order and open questions. Read the relevant sections before planning or building a feature, and before changing imports, the data model, categorisation, transfers, reporting or the API.
+- [docs/phase-1-plan.md](docs/phase-1-plan.md): Phase 1 tasks, checkpoints and "done when" checks. Read the current slice before working on it. Only tick off tasks once they're finished and checked, and don't start the next slice without the developer's agreement.
+- [docs/rails-to-go.md](docs/rails-to-go.md): a learning guide comparing this project's Go and PostgreSQL code with Rails and MySQL. When a change adds a concept with a useful Rails or MySQL equivalent, add it to the guide or update its label. Use repo links and only include accurate comparisons.
 - [docs/decisions/](docs/decisions/README.md): the reasons behind important decisions. Check these before changing a major design choice, and follow the README when adding one.
 
 **Proposals in the design aren't final.** Before building a slice, confirm its proposals and open questions with the developer. If a change affects the design, update `docs/design.md` as part of the same change.

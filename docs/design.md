@@ -2,7 +2,7 @@
 
 How the system works. See [brief.md](brief.md) for the product vision and [decisions/](decisions/README.md) for the reasons behind accepted decisions.
 
-**Status: Phase 1 draft. Nothing is built yet.** The open questions for slice 1 are settled. The developer has confirmed how money and raw data are stored, the Next.js connection, how savings accounts are used, and that savings figures must include transfers to savings. Unless a point is listed here or comes from the brief, `CLAUDE.md` or an accepted decision, it's a **proposal**. Confirm the relevant proposals and [open questions](#open-questions) with the developer before building each slice.
+**Status: Phase 1 is in progress.** See the [plan](phase-1-plan.md) for what's been built. The developer has confirmed how money and raw data are stored, the Next.js connection, how savings accounts are used, and that savings figures must include transfers to savings. They've also confirmed [choices A–H](phase-1-plan.md#confirmed-choices-for-slice-1), which cover development tools, the import process and limits, and when to add the first real bank. Unless a point is listed here or comes from the brief, `CLAUDE.md` or an accepted decision, it's a **proposal**. Confirm the relevant proposals and [open questions](#open-questions) with the developer before building each slice.
 
 This document covers concepts, rules and behaviour. Once migrations exist, they define the exact schema.
 
@@ -137,7 +137,7 @@ The user chooses the account and profile. If the file doesn't match the profile,
 
 ### Import steps
 
-1. **Upload:** the user chooses an account, profile and file. The server limits the file size and number of rows.
+1. **Upload:** the user chooses an account, profile and file. Files can be up to 5 MB, with up to 10,000 data rows.
 2. **Preview:** the server checks and normalises the whole file without saving anything. It shows:
    - New transactions, existing transactions and possible duplicates
    - Money in, money out and the dates found
@@ -178,6 +178,7 @@ Database constraints must support these rules:
 - Saved file hashes are unique within an account.
 - Reliable external IDs are unique within an account and source. They're stored in a way that lets several source records refer to the same ID.
 - Fingerprints need an occurrence number so that genuine repeats are allowed. The unique key is the account, fingerprint version, fingerprint and occurrence number.
+- Fingerprints are stored separately from transactions, so each transaction can have more than one. If the user matches a changed row to an existing transaction, save the new fingerprint too. Otherwise, the next overlapping file could add the same row as a new transaction. Each existing transaction can only match one row per file. Unclear matches need review.
 - Saving locks the account so that simultaneous imports can't both add the same transaction. Deduplication must run after the lock is acquired.
 
 Version the fingerprint logic. Changing it must not make existing transactions look new, so fingerprints need to be migrated before the new version is used.
@@ -285,7 +286,9 @@ The rules in `CLAUDE.md` always apply. Phase 1 also needs to:
   - The Go API doesn't send CORS headers. Next.js only forwards requests to the configured Go API, never to an address supplied in a request.
 - Treat filenames and cell values as untrusted text. Don't use uploaded filenames as file paths, and clean up any temporary upload files.
 - Keep cell values, descriptions and amounts out of logs, including database logs and error messages. Log import IDs, row counts, error types and timings instead.
-- Use separate database users for migrations and the app, with only the permissions each needs.
+- Stop PostgreSQL from logging errors, as their messages can include values. The app only logs safe details, such as error codes and constraint names. It also leaves out URLs and panic values.
+- Use separate database users for migrations and the app, with only the permissions each needs. PostgreSQL's default public access is removed, so each migration must give the app any access it needs.
+- Run database tests on a separate, temporary PostgreSQL server that doesn't share any data with development.
 - Use only synthetic data during development. Before importing real data, check that the local disk and any backups are encrypted, and that restoring a backup works.
 
 Localhost-only access doesn't replace authentication. Strong authentication is required before the app is available from anywhere else.
@@ -310,16 +313,16 @@ Use table-driven Go tests for calculations and parsing. Fuzz tests are a good fi
 
 ## Build order
 
-Each slice should include everything needed to use it, from the database to the UI:
+Each slice should include everything needed to use it, from the database to the UI. See the [Phase 1 plan](phase-1-plan.md) for the tasks and checks:
 
-1. **First import:** create an account, preview and save one synthetic CSV format, then list its transactions. Include the Next.js proxy, local security checks, source records, safe money and date handling, and repeated-file detection. Don't allow different files with overlapping dates yet.
-2. **Overlapping imports:** add deduplication, review of possible duplicates, coverage and protection against simultaneous imports. Don't import real statements before this is finished.
+1. **First import:** create an account, preview and save one synthetic CSV format, then list its transactions. Include the Next.js proxy, local security checks, source records, safe money and date handling, and repeated-file detection. Don't allow different files with overlapping dates yet. Lock the account while checking and saving, so simultaneous imports can't get around these checks.
+2. **Overlapping imports and first real bank:** add deduplication, review of possible duplicates and coverage, including protection for simultaneous imports. Then add the first real bank profile. Don't import real statements until the duplicate checks and profile are finished, storage and backups are encrypted, and restoring a backup has been tested.
 3. **Categories:** add built-in rules, overrides, user rules and explanations.
 4. **Transfers:** add suggestions, confirmation, one-sided transfers, manual savings accounts, savings transfer rules and credit card payments.
 5. **Dashboard:** add monthly figures, including the savings breakdown, plus category totals, links to transactions and data warnings.
-6. **Real bank formats:** add one profile at a time, tested with synthetic files that match each bank's format. Check totals against statements locally, without adding real data to the repo.
+6. **Finish Phase 1:** add any other bank profiles, reprocessing and final checks. Reprocessing is a local command that previews changes before saving them.
 
-Agree the first real bank's format before finishing slice 2, as it affects deduplication. Its profile can wait until slice 6.
+Test every bank profile with synthetic files that match its format. Check totals against real statements locally, without adding real data to the repo. Agree the first real bank's format before starting slice 2, as it affects deduplication.
 
 **Phase 1 is complete when** the chosen accounts can be imported from overlapping CSV files without known missing or duplicate transactions, corrections are kept when data is reprocessed, and every dashboard total matches its transactions and clearly shows when data is incomplete or needs review.
 

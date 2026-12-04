@@ -1,0 +1,52 @@
+name: CI
+
+on: push
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Use full commit hashes because tags can be moved to different code.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "Run gofmt -w on:"
+            echo "$files"
+            exit 1
+          fi
+
+      - name: Check go.mod and go.sum
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Check generated sqlc code
+        run: docker run --rm -v "$PWD:/src" -w /src sqlc/sqlc:1.31.1 diff
+
+      - name: Start the test database
+        run: docker compose -f compose.test.yaml up -d --wait
+
+      # Database tests fail, rather than being skipped, if PostgreSQL isn't
+      # available.
+      - name: Test with the race detector
+        run: go test -race ./...
+
+      - name: Check for known vulnerabilities
+        run: go tool govulncheck ./...
