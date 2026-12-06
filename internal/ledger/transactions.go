@@ -46,7 +46,7 @@ type Source struct {
 }
 
 // TransactionDetails is a transaction with the rows it came from. In slice 1
-// there's always one source. From slice 2, overlapping files can give a
+// there's always one source. From slice 3, overlapping files can give a
 // transaction several.
 type TransactionDetails struct {
 	Transaction

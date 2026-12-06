@@ -14,7 +14,7 @@ export default function NewImportPage() {
       <h1>Import a statement</h1>
       <p className="muted">
         Preview a CSV file to check its transactions and totals. Nothing is saved until you confirm the import. Only use
-        synthetic files until real data is set up in slice 2.
+        synthetic files until real data is set up in slice 3.
       </p>
       <Suspense fallback={<p className="muted">Loading…</p>}>
         <ImportForm />

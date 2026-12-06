@@ -2,16 +2,16 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.5 are finished and merged. Checkpoint 1.6 is built and tested locally, including end to end through the Next.js proxy, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.5 are finished and merged. Checkpoint 1.6 is built and tested locally, including end to end through the Next.js proxy, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
 | 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), `phase-1/import-preview` (1.4), then one branch per checkpoint |
-| 2. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
-| 3. Categories | Categorise transactions and correct mistakes | Medium | `phase-1/categories` |
-| 4. Transfers | Track money moved to savings and between accounts | Medium to large, depending on accounts | `phase-1/transfers` |
+| 2. Categories | Set a category for each payment type, and override single transactions | Medium | `phase-1/categories` |
+| 3. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
+| 4. Transfers | Track money moved between imported accounts, and credit card payments | Medium, depending on accounts | `phase-1/transfers` |
 | 5. Dashboard | View monthly figures and data warnings | Medium | `phase-1/dashboard` |
 | 6. Finish Phase 1 | Add any other bank formats, reprocessing and final checks | Medium | `phase-1/finish` |
 
@@ -37,7 +37,7 @@ The developer confirmed these on 2026-11-30. Choices that affect how the system 
 | E | Use the project layout and synthetic CSV format below | Keeps the structure small, while covering the main parsing rules. |
 | F | Preview before saving, then send the file again to confirm. One invalid row rejects the whole file. | Follows the design. No unconfirmed uploads are stored, and rows can't be missed silently. |
 | G | Limit files to 5 MB and 10,000 data rows | Should be plenty for personal statements, while limiting memory use. |
-| H | Add the first real bank format at the end of slice 2 | Tests duplicate checks against a real format before building features that depend on them. |
+| H | Add the first real bank format at the end of the overlapping imports slice, now slice 3 | Tests duplicate checks against a real format before building features that depend on them. |
 
 Use stable versions that work together, and fix them in the repo. PostgreSQL 18 was chosen instead of the newly released version 19, as the latest sqlc release is older than version 19. Use Node.js LTS.
 
@@ -113,7 +113,7 @@ Date,Description,Amount,Balance,Account Number
 
 ### 1.2 Accounts, from database to browser
 
-- [x] Add accounts with a name, type (`current` or `credit_card`) and currency (`GBP` only). Add manual savings accounts in slice 4.
+- [x] Add accounts with a name, type (`current` or `credit_card`) and currency (`GBP` only). Manual savings accounts were later replaced by savings categories. See [decision 0004](decisions/0004-savings-as-a-category.md).
 - [x] Add API routes to create and list accounts. Use database-generated `bigint` IDs, and return them as strings in JSON.
 - [x] Create the Next.js app with strict TypeScript. Use `http://127.0.0.1:3000` everywhere, and make both the development and production servers listen only on `127.0.0.1`. Adjust the development server's origin settings if needed. `localhost` and `127.0.0.1` count as different origins.
 - [x] Add a Next.js proxy route for browser requests, using only a fixed Go API address from the server's configuration. Limit request sizes, only forward the headers needed and pass on `Origin` unchanged. Check `Host` for both pages and API requests. `proxy.ts` checks pages, and the Route Handler checks API requests, because `proxy.ts` would store request bodies in memory and silently cut off large ones.
@@ -144,7 +144,7 @@ This checkpoint is plain Go code, without HTTP or a database.
 - [x] Show the number of transactions, total money in and out, first and last dates and any errors. Use `money.Add` for the totals. `bankcsv.Parse` accepts a file with only a header, so the preview must reject files with no transactions.
 - [x] Return `bankcsv` problems, up to 100 plus the total, using the API's JSON error format. Add the row number to that format.
 - [x] Calculate a SHA-256 hash from the original file bytes. Also create a **preview ID** by hashing the account, profile version, file hash and results. It detects changes since the preview, but isn't a security check.
-- [x] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 2 removes this limit.
+- [x] Show if the file has already been imported. Block different files if their transaction dates overlap an existing import for that account, including the first and last dates. Slice 3 removes this limit.
 - [x] Add the upload and preview page. Format pence using `BigInt` or text, never a JavaScript `number`.
 
 The preview can only check imports after the `imports` table is added, so create that table here. Add the other tables in 1.5.
@@ -162,7 +162,7 @@ The developer confirmed these choices on 2026-12-03:
 | Choice | Reason |
 | --- | --- |
 | Lock the account with `pg_advisory_xact_lock(account_id)`, not `SELECT ... FOR UPDATE` | PostgreSQL's `FOR UPDATE` needs `UPDATE` permission on the table, which `finance_app` doesn't have. Advisory locks need no extra permission and are released automatically when the transaction ends. This is the only advisory lock in the app, so the account ID can be the key. |
-| Store the first and last transaction dates as the period a file covers. Let the user change the period in slice 2. | Changing the period matters for overlapping imports and incomplete months, which slices 2 and 5 build. |
+| Store the first and last transaction dates as the period a file covers. Let the user change the period in slice 3. | Changing the period matters for overlapping imports and incomplete months, which slices 3 and 5 build. |
 | `201` for a new import, `200` for an existing one, `409` when the result changed after the preview, and `422` for an invalid file | Repeating a confirmed import isn't an error, so it returns the existing import. |
 | Insert each row with one statement that saves its source record, transaction and link, and send all the statements in one `pgx.Batch` | `COPY` is faster, but it can't return the new IDs needed to link transactions to source rows. Reconsider if the 10,000-row test is slow. |
 
@@ -184,7 +184,7 @@ The developer confirmed these details on 2026-12-04:
 | --- | --- |
 | `imports` (from 1.4) | Account, profile and version, file hash, saved headers, first and last transaction dates, row count and time. Each file hash is unique within an account. |
 | `source_records` | Import, row number (above 0) and cells in their original order (`text[]`). Each row number is unique within an import. |
-| `transactions` | Account, date, original description (not empty), `amount_pence` (not zero), currency (`GBP` only) and time created. There's no import ID, as transactions link to imports through their source records. Slice 2 needs this, because one transaction can come from several files. |
+| `transactions` | Account, date, original description (not empty), `amount_pence` (not zero), currency (`GBP` only) and time created. There's no import ID, as transactions link to imports through their source records. Slice 3 needs this, because one transaction can come from several files. |
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
 - [x] Give `finance_app` `SELECT` and `INSERT` on the three new tables, and `INSERT` on `imports`. Don't give it `UPDATE` or `DELETE`, and test that both fail on all four tables.
@@ -239,7 +239,7 @@ The developer confirmed these choices on 2026-12-06:
 
 | Choice | Reason |
 | --- | --- |
-| Show source rows on a transaction details page, linked from the list | Keeps the list easy to read. Slice 2 can show several sources for one transaction. |
+| Show source rows on a transaction details page, linked from the list | Keeps the list easy to read. Slice 3 can show several sources for one transaction. |
 | Show an import's transactions on its details page, using an `import_id` filter on the same route | Reuses the list, and finishes the 1.5 import details page. |
 | Fix the page size at 100, with no `limit` parameter | Nothing needs another size yet. Tests call the Go function with small limits. |
 | Use one `cursor` parameter, written as `YYYY-MM-DD_id`, such as `2026-01-06_42` | Go checks it strictly, and the frontend passes it on without reading it. It's readable when debugging. |
@@ -288,13 +288,38 @@ The developer confirmed these choices on 2026-12-06:
 - [ ] Start from an empty database and follow the setup instructions exactly as written.
 - [ ] Update the docs, review the full set of changes, then open a pull request.
 
-**Slice 1 is done when:** all its checks pass and a new checkout works using only the documented commands. **Don't import real data yet.** Until real data is imported in slice 2, the development database only contains synthetic data and can be reset.
+**Slice 1 is done when:** all its checks pass and a new checkout works using only the documented commands. **Don't import real data yet.** Until real data is imported in slice 3, the development database only contains synthetic data and can be reset.
 
-## Slice 2: Overlapping imports and first real bank
+## Slice 2: Categories
+
+**Goal:** set a category for every payment type imported so far, override it for single transactions, and create new categories. This comes before real data, so categories are ready for the first real import.
+
+The developer asked for these on 2026-12-06:
+
+| Choice | Reason |
+| --- | --- |
+| A **payment type** is every transaction with exactly the same description. Different descriptions are never grouped automatically. | It's safer to set the same category on several payment types than to give a transaction the wrong category. |
+| A separate **payment types** page lists every payment type imported so far, and sets the category for each one | Categorises past and future transactions together. Setting it is stored as a user rule for that exact description. |
+| The user can **override** the category for a single transaction, such as clothes bought at a shop that's normally groceries | The override always wins, and is kept when the payment type's category changes. |
+| Default categories: **Income** (income), **Bills, Groceries, Transport, Holiday, Eating out, Clothes** (spending) and **Savings** (savings). The user can create more. | Savings is its own kind, so money moved to savings isn't spending. See [decision 0004](decisions/0004-savings-as-a-category.md). |
+| Keep the design's built-in rules and partial-match user rules, but they only **suggest** a category for uncategorised payment types. The user accepts each suggestion, or several at once. | A pattern such as "M&S" could mislabel a clothes purchase. Only the user's choices set categories. |
+
+**Before starting:** answer question 6 (which built-in rules), and decide whether to work out categories each time or save the results. The current suggestion is to save each result and its reason in a separate table that can be rebuilt, which makes filtering and the payment types page simpler.
+
+- [ ] Add categories with a name and kind (`income`, `spending` or `savings`), created with the defaults above. Add a page to list and create categories.
+- [ ] Add the payment types page: every distinct description, with its number of transactions, money in, money out, current category and why it was chosen. Set or clear its category from the page.
+- [ ] Let the user override or clear the category on the transaction details page. Show the inherited category and why it applies.
+- [ ] Add built-in rules and partial-match user rules that suggest categories for uncategorised payment types, using the order, money direction and tie rules in the design. Show which payment types a rule would suggest for before saving it. Accept one suggestion or several at once.
+- [ ] Show each transaction's category in the transaction list, and add filters for category and uncategorised transactions.
+- [ ] Update categories after each import. If this fails, keep the import, show that categories are out of date and let the user try again.
+
+**Done when:** every payment type imported so far can be given a category from one page, and new imports with that description inherit it. Overrides win over every rule and are kept when the payment type changes. Rules never set a category without the user accepting it. Rebuilding categories always gives the same result, and incoming refunds aren't suggested as income just because the description matches.
+
+## Slice 3: Overlapping imports and first real bank
 
 **Before starting:** answer questions 1, 3 and 5 in the [design](design.md#open-questions). We need the first bank's column headings, date formats, amount signs, transaction IDs and pending transaction details. Describe the format without sharing real rows.
 
-### 2A. Duplicate checks
+### 3A. Duplicate checks
 
 - [ ] Create versioned fingerprints and occurrence numbers for transactions without reliable IDs. Store them separately from transactions, so each transaction can have more than one. If the user matches a changed row to an existing transaction, save the new fingerprint too, so the same row can be matched in later imports.
 - [ ] Only add external ID matching if the chosen bank provides reliable IDs.
@@ -306,7 +331,7 @@ The developer confirmed these choices on 2026-12-06:
 
 **Done when:** every duplicate case in the design passes its tests, including split days, changed descriptions and simultaneous imports. Confirmed matches still work in later imports, and repeated imports don't add duplicates.
 
-### 2B. First real bank format
+### 3B. First real bank format
 
 - [ ] Add a profile for the bank, and test it using synthetic files that match its format.
 - [ ] Add a separate database for real data, so development work can never change or delete it. See [real data](design.md#real-data) in the design:
@@ -317,41 +342,23 @@ The developer confirmed these choices on 2026-12-06:
 - [ ] Add a restore check. Restore a backup into a temporary database, compare its row counts with the real-data database, then delete it.
 - [ ] Before importing real data, check that the disk storing Docker's data is encrypted. Then make a backup and check that it can be restored.
 - [ ] Document how to use real data in the README, including how to run migrations, make backups and restore them. Add rules to `CLAUDE.md` so Claude never connects to or changes the real-data database without the developer's approval.
+- [ ] After the first real import, check how many payment types it creates. If one shop appears under many descriptions, such as with a store number in each, make categorising them quicker, for example by setting several at once. Never group different descriptions automatically.
 - [ ] Import real statements into the real-data database, including overlapping exports. Compare transaction counts and totals with the bank. Keep real statements, results and screenshots out of the repo and AI chats.
 
-**Done when:** real data is only in the real-data database, and resetting the development database doesn't affect it. The real imports match the bank's records, overlapping files work correctly, and a backup has been restored and checked. If there's a problem, fix it before slice 3 and test it using made-up data.
-
-## Slice 3: Categories
-
-**Before starting:** answer question 6. Also decide whether to calculate categories each time or save the results. The current suggestion is to save each result and its reason in a separate table that can be rebuilt, which makes filtering simpler.
-
-- [ ] Add a small set of income and spending categories.
-- [ ] Clean up merchant names consistently, while keeping the original descriptions.
-- [ ] Add built-in and user rules, using the order, money direction and tie rules in the design.
-- [ ] Let the user correct one transaction or preview a rule for all matching ones. Show why each category was chosen.
-- [ ] Update categories after each import. If this fails, keep the import, show that categories are out of date and let the user try again.
-- [ ] Add transaction filters for category and uncategorised transactions.
-
-**Done when:** rebuilding categories always gives the same result and keeps the user's corrections. Refunds aren't treated as income just because the merchant matches.
+**Done when:** real data is only in the real-data database, and resetting the development database doesn't affect it. The real imports match the bank's records, overlapping files work correctly, and a backup has been restored and checked. If there's a problem, fix it before slice 4 and test it using made-up data.
 
 ## Slice 4: Transfers
 
-**Before starting:** answer questions 7 and 11, and list the accounts that will be imported. **Only build the parts those accounts need.** If any are deferred, update the Phase 1 scope in the design.
+**Before starting:** answer question 7, and list the accounts that will be imported. **Only build the parts those accounts need.** If any are deferred, update the Phase 1 scope in the design. Money moved to savings accounts that aren't imported uses a savings category from slice 2, so it isn't part of this slice.
 
-### 4A. Savings transfers
-
-- [ ] Add manual savings accounts, and let the user edit account names. Don't allow statement imports into manual accounts. Balances and interest rates are part of Phase 2.
-- [ ] Let the user mark deposits and withdrawals, choose the savings account and undo their choices.
-- [ ] If confirmed in question 11, add savings transfer rules with previews, reasons and conflict checks. User choices always take priority.
-
-### 4B. Transfers between imported accounts
+### 4A. Transfers between imported accounts
 
 Only needed if at least two accounts will be imported.
 
 - [ ] Suggest, confirm, reject and undo matches. Use database checks to make sure each transaction can only be in one confirmed transfer, even if there are simultaneous requests.
 - [ ] Support transfers where the other account hasn't been imported, then link the other side if it's imported later.
 
-### 4C. Credit card payments
+### 4B. Credit card payments
 
 Only needed if payments to a credit card appear in an imported account, even if the card itself won't be imported.
 
@@ -364,9 +371,9 @@ Only needed if payments to a credit card appear in an imported account, even if 
 
 **Before starting:** answer question 8 and confirm the monthly figure definitions. Use the reporting date agreed in question 3.
 
-- [ ] Create a small set of synthetic transactions covering several months, then calculate the expected results by hand. Include refunds, savings withdrawals, missing data, zero income and negative figures.
+- [ ] Create a small set of synthetic transactions covering several months, then calculate the expected results by hand. Include refunds, money moved to and back from savings, missing data, zero income and negative figures.
 - [ ] Build the monthly calculations in Go and test them against those results. Use consistent database data for each report, so an import can't change part of it. Agree how to round the share of income saved.
-- [ ] Add income, spending, unclassified money in, total saved, moved to savings, left over, share of income saved and category totals. Include the breakdown for each savings account.
+- [ ] Add income, spending, unclassified money in, total saved, moved to savings, left over, share of income saved and category totals. Include the breakdown for each savings category.
 - [ ] Show why a month is incomplete or needs review, including coverage gaps and out-of-date categories or transfer suggestions.
 - [ ] Link every total to the transactions used to calculate it, using the same filters and rules.
 - [ ] Start with clear figures and tables. Only add charts if they make the data easier to understand.
@@ -375,7 +382,7 @@ Only needed if payments to a credit card appear in an imported account, even if 
 
 ## Slice 6: Finish Phase 1
 
-- [ ] Add profiles for any other banks needed, one pull request at a time. Repeat the slice 2B checks for each one.
+- [ ] Add profiles for any other banks needed, one pull request at a time. Repeat the slice 3B checks for each one.
 - [ ] Add a local reprocessing command that uses saved source rows. By default, it only previews changes without saving them. Saving requires confirmation and must stop if the data has changed since the preview. Show changes only in the terminal, not in logs.
 - [ ] Use one database transaction for reprocessing, and lock the affected accounts. Keep transaction IDs, category corrections and transfer decisions. Don't change source records. Record the profile and matching versions used, and handle fingerprint version changes safely.
 - [ ] Test reprocessing after a profile change, and check that a failure doesn't save partial changes. If a change affects a confirmed transfer, ask the user to review it instead of silently keeping or removing it.
@@ -389,9 +396,9 @@ Only needed if payments to a credit card appear in an imported account, even if 
 | Before | Decide or provide |
 | --- | --- |
 | Slice 1 | Nothing. A–H are confirmed. |
-| Slice 2 | First bank's CSV format, reporting date and duplicate matching (questions 1, 3 and 5) |
-| Slice 3 | Categories, built-in rules and how results are stored (question 6) |
-| Slice 4 | Accounts to import, transfer matching, card payments and savings rules (questions 7 and 11) |
+| Slice 2 | Built-in rules and how results are stored (question 6). The categories are agreed. |
+| Slice 3 | First bank's CSV format, reporting date and duplicate matching (questions 1, 3 and 5) |
+| Slice 4 | Accounts to import, transfer matching and card payments (question 7) |
 | Slice 5 | Accounts included in reports (question 8), monthly definitions and percentage rounding |
 | Slice 6 | Any other bank formats |
 
@@ -400,7 +407,8 @@ Only needed if payments to a credit card appear in an imported account, even if 
 | Risk | How we'll reduce it |
 | --- | --- |
 | Transactions are missed or duplicated | Reject invalid files, review unclear matches, use database checks and compare totals with the bank |
-| The real CSV format doesn't suit the design | Describe the format before slice 2 and test it before slice 3 |
+| The real CSV format doesn't suit the design | Describe the format before slice 3 and test it before slice 4 |
+| Real descriptions create many payment types to categorise | Different descriptions are never grouped, so nothing is given the wrong category. Check the number after the first real import, and make categorising several at once quicker if needed. |
 | Real data is exposed or lost | Use synthetic test data, keep financial data out of logs, encrypt storage and backups, and test restoring them. Keep real data in its own database, separate from development and tests. |
 | Totals look right but are wrong | Compare reports with results calculated by hand, link totals to transactions and show incomplete data |
 | Slice 1 grows too large | Finish each checkpoint before starting the next, and move extra features to later slices |
