@@ -328,6 +328,7 @@ The browser never calls Go directly. Client Components call `/api/...` on Next.j
 | Minitest for JavaScript | `node:test` and `node:assert` | **Used** for the frontend. Node runs the TypeScript test files directly. See [`api-proxy.test.ts`](../web/src/lib/api-proxy.test.ts). |
 | Request specs | `httptest.NewRecorder()` and `httptest.NewRequest()` | **Used.** See [`api_test.go`](../internal/httpapi/api_test.go). These run without a real server. |
 | FactoryBot | Plain helper functions | **Used.** `newAccountsAPI` in [`accounts_test.go`](../internal/httpapi/accounts_test.go) sets up an API with a real test database. |
+| System tests with Capybara | Playwright | **Used.** [`first-import.spec.ts`](../web/e2e/first-import.spec.ts) drives Chromium through slice 1. Like Capybara, it waits for elements instead of sleeping. `getByRole` is like `click_button` or `select ... from:`, but it skips hidden elements, which matters because Next.js keeps earlier pages in the document, hidden. |
 | `bundle exec rspec` | `go test ./...` | **Used.** `-run TestName` runs matching tests only. |
 | `parallel_tests` | `t.Parallel()` | **Used.** Each database test uses its own database, so tests can run together. |
 | No equivalent | Fuzz tests | **Used.** Go generates inputs to find crashes and broken rules. `go test` only runs the saved examples. Add `-fuzz FuzzParse -fuzztime 60s` to search for new problems. See `FuzzParse` in [`parse_test.go`](../internal/bankcsv/parse_test.go). |
