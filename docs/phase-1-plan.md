@@ -2,7 +2,7 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.4 are finished. Checkpoint 1.5 is built and tested locally, including end to end through the Next.js proxy, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.5 are finished and merged. Checkpoint 1.6 is built and tested locally, including end to end through the Next.js proxy, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
@@ -188,7 +188,7 @@ The developer confirmed these details on 2026-12-04:
 | `transaction_sources` | Links transactions to source records. Each source record can only belong to one transaction. |
 
 - [x] Give `finance_app` `SELECT` and `INSERT` on the three new tables, and `INSERT` on `imports`. Don't give it `UPDATE` or `DELETE`, and test that both fail on all four tables.
-- [ ] Add the index for listing transactions in 1.6, when its query is written.
+- [x] Add the index for listing transactions in 1.6, when its query is written. Moved to 1.6.
 
 #### Saving
 
@@ -233,11 +233,53 @@ The developer confirmed these details on 2026-12-04:
 
 ### 1.6 Transactions
 
-- [ ] Add a transaction list that can be filtered by account. Sort it by date and ID, newest first. Use the last date and ID from each page to load the next one, so new imports don't shift the pages.
-- [ ] Show each transaction's source import, row number, headers and saved cells. Display imported text safely, never as HTML.
-- [ ] Test moving between pages when several transactions have the same date. Also test an import being added between page requests.
+**Branch:** `phase-1/transactions`, created from `main` after the 1.5 pull request was merged.
 
-**Done when:** every transaction can be traced to its source row, and the saved row doesn't include the account number.
+The developer confirmed these choices on 2026-12-06:
+
+| Choice | Reason |
+| --- | --- |
+| Show source rows on a transaction details page, linked from the list | Keeps the list easy to read. Slice 2 can show several sources for one transaction. |
+| Show an import's transactions on its details page, using an `import_id` filter on the same route | Reuses the list, and finishes the 1.5 import details page. |
+| Fix the page size at 100, with no `limit` parameter | Nothing needs another size yet. Tests call the Go function with small limits. |
+| Use one `cursor` parameter, written as `YYYY-MM-DD_id`, such as `2026-01-06_42` | Go checks it strictly, and the frontend passes it on without reading it. It's readable when debugging. |
+| Show only **Newest** and **Older transactions** links | A cursor only moves one way. The browser's Back button still works. |
+| Add only the `transactions (account_id, date, id)` index | The list for all accounts can sort without an index at personal scale. Add one later if it's slow. |
+
+#### Database
+
+- [x] Add migration `00005` with the `transactions (account_id, date, id)` index. PostgreSQL can read it backwards for newest-first lists. No new permissions are needed.
+
+#### Go and API
+
+- [x] Add `ListTransactions` and `GetTransaction` to `internal/ledger`. Sort by date and ID, newest first, and use `(date, id) < (cursor date, cursor ID)` for the next page. Load one extra row to find out whether there's another page.
+- [x] Return each transaction's sources as a list, with the import, line, saved headers, cells and time imported. Slice 1 always has one source.
+- [x] Add these routes:
+
+| Route | Result |
+| --- | --- |
+| `GET /api/transactions` | `?account_id=`, `?import_id=` and `?cursor=` are all optional. Returns `200` with `{"transactions": [...], "next_cursor"}`, where `next_cursor` is `null` on the last page. Returns `422` for an invalid filter or cursor. |
+| `GET /api/transactions/{id}` | `200` with the transaction and its `sources`, or `404` |
+
+#### Browser
+
+- [x] Add a transactions page (`/transactions`) with an account filter and **Newest** and **Older transactions** links. Use a GET form and links, so the page doesn't need browser JavaScript.
+- [x] Add a transaction details page (`/transactions/[id]`) that shows each source row's headings and cells. Display imported text safely, never as HTML.
+- [x] Show an import's transactions on its details page. Add **Transactions** to the menu.
+
+#### Tests
+
+- [x] **Pages:** several transactions with the same date are split across pages. Going through every page returns each transaction once, in order.
+- [x] **Imports between requests:** an import with later dates, added between page requests, doesn't change the later pages. One with earlier dates appears in its correct place.
+- [x] **Filters and errors:** filter by account and by import. Unknown IDs return an empty list, invalid filters and cursors return `422`, and an unknown transaction returns `404`.
+- [x] **Tracing:** every transaction leads to its source row, and the saved row doesn't include the account number.
+- [x] **Frontend:** check the new response formats and cursor links with `node:test`.
+
+#### Docs
+
+- [x] Add the routes to the design. Add keyset pagination (compared with Kaminari), row comparisons and Next.js `searchParams` to the Rails guide. Update the status in `CLAUDE.md`.
+
+**Done when:** every transaction can be traced to its source row, and the saved row doesn't include the account number. Pages don't repeat or skip transactions, even when an import is added between requests.
 
 ### 1.7 Finish the slice
 

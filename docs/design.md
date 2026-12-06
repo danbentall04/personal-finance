@@ -293,6 +293,17 @@ These are the formats built in slice 1. IDs and amounts are strings, dates are `
 - **Conflict:** the usual error format with the new preview added: `{"error": {"code", "message"}, "preview": {...}}`. `import_overlaps` takes priority over `preview_changed`.
 - **Row problems:** `{"error": {"code": "invalid_file", "message", "fields": [{line, field, reason}], "total"}}`, with up to 100 problems. Reasons never include values from the file.
 
+### Transaction routes
+
+| Route | Request | Responses |
+| --- | --- | --- |
+| `GET /api/transactions` | Optional `?account_id=`, `?import_id=` and `?cursor=` | `200` with `{"transactions": [...], "next_cursor"}`. Pages have 100 transactions, newest first by date and then ID. `next_cursor` is `null` on the last page. `422` for an invalid filter or cursor. |
+| `GET /api/transactions/{id}` | | `200` with the transaction and its `sources`, or `404` |
+
+- **Transaction:** `id`, `account_id`, `date`, `description`, `amount` and `currency`.
+- **Source:** `import_id`, `line`, `header`, `cells` and `imported_at`. `cells` line up with `header`. Slice 1 always has one source, but slice 2 can have several.
+- **Cursor:** `YYYY-MM-DD_id`, the date and ID of the last transaction on the previous page. The next page starts after it, so imports added between requests don't repeat or skip transactions. Clients pass it on without reading it.
+
 Confirming locks the account with `pg_advisory_xact_lock`, then repeats every check before saving, so simultaneous confirmations for one account can't both save. The import, source records, transactions and links are saved in one database transaction.
 
 ## Security in Phase 1

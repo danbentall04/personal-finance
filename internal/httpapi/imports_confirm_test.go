@@ -30,8 +30,12 @@ func (a importsAPI) confirm(t *testing.T, parts []part) *httptest.ResponseRecord
 
 func (a importsAPI) get(t *testing.T, path string) *httptest.ResponseRecorder {
 	t.Helper()
+	return a.do(newRequest("GET", path))
+}
+
+func (a importsAPI) do(r *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
-	a.handler.ServeHTTP(w, newRequest("GET", path))
+	a.handler.ServeHTTP(w, r)
 	return w
 }
 
