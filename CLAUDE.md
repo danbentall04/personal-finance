@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) to 1.4 (import preview) are finished. Checkpoint 1.5 (confirm and save) is built on the `phase-1/confirm-import` branch, but still needs CI to pass and a check in the browser. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) to 1.5 (confirm and save) are finished and merged. Checkpoint 1.6 (transactions) is built on the `phase-1/transactions` branch, but still needs CI to pass and a check in the browser. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 

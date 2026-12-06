@@ -5,6 +5,14 @@ import "server-only";
 import { parseAccountList, type Account } from "./accounts";
 import { isId, parseImport, parseImportList, parseProfiles, type Profile, type SavedImport } from "./imports";
 import { loadSettings } from "./settings";
+import {
+  listSearch,
+  parseTransactionDetails,
+  parseTransactionPage,
+  type ListQuery,
+  type TransactionDetails,
+  type TransactionPage,
+} from "./transactions";
 
 const settings = loadSettings();
 const timeoutMs = 10_000;
@@ -53,4 +61,17 @@ export async function getImport(id: string): Promise<Result<SavedImport>> {
     return { ok: false, notFound: true };
   }
   return getFromApi(`/api/imports/${id}`, parseImport);
+}
+
+/** Reads a page of transactions. The query usually comes from the URL, and is encoded. */
+export function getTransactions(query: ListQuery): Promise<Result<TransactionPage>> {
+  return getFromApi(`/api/transactions${listSearch(query)}`, parseTransactionPage);
+}
+
+/** Reads one transaction with its source rows. id usually comes from the URL, so it's checked first. */
+export async function getTransaction(id: string): Promise<Result<TransactionDetails>> {
+  if (!isId(id)) {
+    return { ok: false, notFound: true };
+  }
+  return getFromApi(`/api/transactions/${id}`, parseTransactionDetails);
 }

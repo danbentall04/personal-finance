@@ -181,6 +181,25 @@ button {
   cursor: pointer;
 }
 
+/* A row of filters above a list. */
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+
+/* Links between pages of a list. Older is always on the right. */
+.pages {
+  display: flex;
+  margin-top: 1rem;
+}
+
+.pages .older {
+  margin-left: auto;
+}
+
 /* A link that looks like a button, for moving to another page. */
 .button-link {
   display: inline-block;
