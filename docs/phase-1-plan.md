@@ -92,7 +92,7 @@ Date,Description,Amount,Balance,Account Number
 
 ### 1.0 Developer setup
 
-- [ ] Install Go and Node.js LTS, then restart the terminal and Claude Code so they can find the new tools.
+- [x] Install Go and Node.js LTS, then restart the terminal and Claude Code so they can find the new tools.
 - [x] Start Docker Desktop and check that `docker info` shows a server version.
 - [x] Confirm the proposals above.
 
