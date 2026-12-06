@@ -88,3 +88,61 @@ jobs:
 
       - name: Check for known vulnerabilities
         run: npm audit --omit=dev --audit-level=moderate
+
+  # Slice 1 from start to finish in a real browser, against the development
+  # database set up exactly as the README describes.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      # The same as the README's first step, with throwaway passwords.
+      - name: Create .env with random passwords
+        run: |
+          while IFS= read -r line; do
+            case "$line" in
+              *_PASSWORD=) echo "${line}$(openssl rand -hex 16)" ;;
+              *) echo "$line" ;;
+            esac
+          done < .env.example > .env
+
+      - name: Start the database
+        run: docker compose up -d --wait
+
+      - name: Run migrations
+        run: go run ./cmd/migrate up
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts
+
+      - name: Install Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+
+      # Builds the frontend, then starts the API and frontend and runs the test.
+      - name: Browser test
+        working-directory: web
+        run: npm run test:e2e
+
+      # The report only contains synthetic data from the test.
+      - name: Keep the report from a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          retention-days: 7

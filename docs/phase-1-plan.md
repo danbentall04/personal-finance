@@ -2,7 +2,7 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.5 are finished and merged. Checkpoint 1.6 is built and tested locally, including end to end through the Next.js proxy, but still needs CI to pass and a check in the browser. Slice 1 is planned in detail. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.5 are finished and merged. Checkpoint 1.6 is waiting to be merged. Checkpoint 1.7 is built and checked locally, and needs its pull request and CI. Slice 1 is planned in detail. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
@@ -283,9 +283,19 @@ The developer confirmed these choices on 2026-12-06:
 
 ### 1.7 Finish the slice
 
-- [ ] Add one automated browser test that creates an account, then previews and confirms an import and views its transactions.
-- [ ] Check the local ports, request checks, logs and database permissions.
-- [ ] Start from an empty database and follow the setup instructions exactly as written.
+**Branch:** `phase-1/finish-slice-1`, created from `phase-1/transactions` before the 1.6 pull request was merged.
+
+The developer confirmed these choices on 2026-12-06:
+
+| Choice | Reason |
+| --- | --- |
+| Use Playwright (`@playwright/test` 1.65.1, Chromium only) for the browser test, and run it in CI | The Confirm button runs in the browser, so the test needs a real one. 1.65.2 was only five days old, so the previous release was used. |
+| Run the browser test against the development database, with the API and frontend on ports 8180 and 3100 | Follows the README's setup, and doesn't clash with servers already running on 3000 and 8080. Each run creates a new synthetic account. |
+| Reset the development database with `docker compose down -v` for the empty database check | It only contains synthetic data, so it can be reset until real data is imported. |
+
+- [x] Add one automated browser test that creates an account, then previews and confirms an import and views its transactions. See [`first-import.spec.ts`](../web/e2e/first-import.spec.ts).
+- [x] Check the local ports, request checks, logs and database permissions. Every port listens only on `127.0.0.1`. A wrong `Host`, or a missing or wrong `Origin` on requests that change data, returns `403` through Next.js and directly from Go, and Go sends no CORS headers. The API and PostgreSQL logs contain no values from files or requests. `finance_app` only has `SELECT` and `INSERT` on its five tables, owns nothing and isn't a superuser.
+- [x] Start from an empty database and follow the setup instructions exactly as written. Checked on 2026-12-06 with a fresh clone, after `docker compose down -v`. Every step worked as written. `next dev` logs a validation message for the home page's `redirect()`, but the redirect works, and slice 5 replaces that page with the dashboard.
 - [ ] Update the docs, review the full set of changes, then open a pull request.
 
 **Slice 1 is done when:** all its checks pass and a new checkout works using only the documented commands. **Don't import real data yet.** Until real data is imported in slice 3, the development database only contains synthetic data and can be reset.

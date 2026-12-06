@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) to 1.5 (confirm and save) are finished and merged. Checkpoint 1.6 (transactions) is built on the `phase-1/transactions` branch, but still needs CI to pass and a check in the browser. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) to 1.5 (confirm and save) are finished and merged. Checkpoint 1.6 (transactions) is on the `phase-1/transactions` branch, waiting to be merged. Checkpoint 1.7 (finish the slice) is built on `phase-1/finish-slice-1`, which is stacked on 1.6, and needs its pull request and CI. The plan now has categories as slice 2, before real data. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
@@ -21,7 +21,8 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 | Start the API | `go run ./cmd/api` |
 | Start the frontend (from `web/`) | `npm.cmd run dev`, or `npm.cmd run build` then `npm.cmd start` |
 | Start the test database server (needed for tests) | `docker compose -f compose.test.yaml up -d --wait` |
-| Run all the CI checks locally (except the race detector) | `.\scripts\check.ps1`, or add `-Backend` or `-Frontend` |
+| Run all the CI checks locally (except the race detector and browser test) | `.\scripts\check.ps1`, or add `-Backend` or `-Frontend` |
+| Run the browser test (from `web/`, needs the development database) | `npm.cmd run test:e2e` |
 | Run all Go tests | `go test ./...` |
 | Run one Go test | `go test ./internal/httpapi -run TestOriginCheck` |
 | Fuzz a parser | `go test ./internal/bankcsv -run '^$' -fuzz '^FuzzParse$' -fuzztime 60s` (also `FuzzParseDecimal` in `internal/money`) |
@@ -50,6 +51,7 @@ Run these in PowerShell from the repo root, or from `web/` for frontend commands
 - The browser must only call `/api/...` on Next.js, never Go directly. Server Components call Go using [`api-server.ts`](web/src/lib/api-server.ts), which must not be imported by browser code.
 - Never use `"use cache"` or other Next.js caching for financial data. Load live data inside `<Suspense>`.
 - `proxy.ts` must not run for `/api/...`. Next.js would store request bodies in memory and silently cut off large uploads. The API Route Handler does the same checks itself.
+- Next.js keeps earlier pages in the document, hidden, so element IDs must be unique across all pages, not just one. In Playwright tests, find elements by role, which skips hidden elements, rather than by label or text.
 - Check data from the API before using it, as [`accounts.ts`](web/src/lib/accounts.ts) does. Treat API IDs and amounts as strings, never JavaScript numbers.
 - Put request checks and other logic in `web/src/lib/` as plain TypeScript, so `node:test` can test it without Next.js. Import other `lib/` files with their `.ts` extension.
 - Before adding a frontend package, check whether it's really needed. Avoid versions released in the last few days.
