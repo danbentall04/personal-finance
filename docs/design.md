@@ -79,7 +79,7 @@ Go API ──► Domain logic ──► PostgreSQL
 The transaction fields in the brief are a starting point. In this model:
 
 - The source and its external ID belong to the source record, because a transaction can have several sources.
-- The category is worked out from overrides and rules. If it's also stored on the transaction, it must be possible to rebuild it.
+- The category isn't stored on the transaction. It's worked out each time it's read, from the override and the payment type's category. See **Categorisation**.
 - The original description is always kept. Payment types group transactions by their exact description, without cleaning it. **Different descriptions are never grouped automatically**, even when they're probably the same shop, such as `M&S 1234 LEEDS` and `M&S 0987 YORK`. Setting the same category on several payment types is safer than giving a transaction the wrong category.
 
 ### Raw data
@@ -203,12 +203,17 @@ Only the user's choices set a category. The first match in this order applies:
 2. The user's category for the transaction's payment type
 3. Uncategorised
 
+The category is worked out each time it's read, with a SQL join on the two stored choices, and isn't saved. Nothing needs updating after an import, and the result can't be out of date. Suggestions are worked out in Go when they're shown.
+
 Rules never set a category by themselves, because a pattern such as "M&S" could give a clothes purchase the Groceries category. They only **suggest** one for uncategorised payment types. See **Rules** below.
 
 - **Payment types:** a separate page lists every payment type imported so far, with its number of transactions, money in, money out and category. The user sets the category for each one. It applies to past and future transactions with that exact description, in either direction, so a refund from a shop reduces that category's spending. Two payment types are never merged, so the same shop can appear several times, each with its own category.
 - **Overrides:** the user can change the category of a single transaction, for example clothes bought at a shop that's normally groceries. The override is kept when the payment type's category or other rules change, and when data is reprocessed. The user can remove it to go back to the inherited category.
-- **Rules:** user-created rules and built-in rules match part of the description, and suggest a category for payment types that don't have one. A suggestion is shown on the payment types page with the rule that made it, such as "Groceries, suggested by the M&S rule". The payment type stays uncategorised until the user accepts it, which sets the payment type's category. The user can accept one suggestion or several at once.
-- Rules consider whether money is coming in or going out, so a match alone doesn't suggest income for an incoming payment, as it could be a refund. User rules come before built-in rules, then explicit priority decides. If rules with different categories still tie, don't suggest anything.
+- **Rules:** user-created rules and built-in rules match part of the description, ignoring case, and suggest a category for payment types that don't have one. A suggestion is shown on the payment types page with the rule that made it, such as "Groceries, suggested by the M&S rule". The payment type stays uncategorised until the user accepts it, which sets the payment type's category. The user can accept one suggestion or several at once.
+- **Built-in rules** are a small list that only matches money going out, such as TfL and Trainline for Transport and the large supermarkets for Groceries. They leave out shops that sell several kinds of things, such as M&S, and there are no built-in income rules.
+- Each rule matches money coming in or going out, so a match alone doesn't suggest income for an incoming payment, as it could be a refund. A payment type's direction is its **net** amount, money in plus money out. A shop with one refund is still money going out, and a payment type that nets to zero gets no suggestion.
+- User rules come before built-in rules. If the matching rules in the first group that matches suggest different categories, nothing is suggested. There's no explicit priority yet. Add one if real data shows it's needed.
+- Built-in rules are kept in Go code, not the database. User rules are stored, and can be created, previewed and deleted, but not edited. Categories can't be renamed or deleted yet, which avoids deciding what happens to the transactions that use them.
 - **Corrections:** when correcting a category, the user chooses **only this transaction** (an override) or **every transaction of this payment type**. The second option shows which existing transactions it would change before saving.
 - Show why each category applies: an override or the payment type. For an uncategorised transaction, show any suggestion and the rule behind it.
 
@@ -387,7 +392,6 @@ When a question is answered, update the relevant section and remove it from this
 | 1 | Which banks, account types and CSV formats come first? | Start with a synthetic format. The developer will choose the first real one. | Slice 3 |
 | 3 | Should monthly reports use the transaction date or posting date? | Use the transaction date if every account's export provides it. Otherwise, choose a consistent rule once the formats are known. | Slice 3 |
 | 5 | Does the fingerprint method suit the chosen banks? Do their exports include reliable IDs, pending transactions or changing descriptions? | Use the method above, but check it against the real formats | Slice 3 |
-| 6 | Which built-in rules should be included at first? | The categories are agreed (see Categorisation). Start with a few rules for common UK merchants, such as Transport for TfL. | Slice 2 |
 | 7 | How many days apart can transfer matches be? How should card payments be handled when card history is missing or partial? | For transfers between imported accounts, allow up to 3 days and confirm every match. Use the card rules above. | Slice 4 |
 | 8 | Which imported accounts should reports include? | Include all imported current and credit card accounts. Money moved to savings accounts that aren't imported is in the savings categories. | Slice 5 |
 

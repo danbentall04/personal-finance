@@ -17,7 +17,7 @@ The developer runs every Git command that changes history (commits, pushes and m
 3. If the checkpoint is only outlined, write a detailed plan first: tables, Go packages, routes, pages, tests and docs. Show it to the developer.
 4. List every choice that isn't confirmed yet, with a recommendation for each. **Don't write code until the developer confirms them.**
 5. Record the confirmed choices and the date in the plan, in a table at the top of the checkpoint, like the one in 1.5. If they change how the system works, update the design too.
-6. Give the branch commands. Each slice's branch is in the plan's overview table. Branches are currently built on the previous one, because nothing has been merged into `main` yet. Check `git log main` and the open pull requests before choosing the starting point.
+6. Give the branch commands. Each slice's branch is in the plan's overview table. Start each branch from `main` once the previous checkpoint is merged, unless the plan says otherwise. Check `git log main` and the open pull requests before choosing the starting point.
 
 ## Finish
 
