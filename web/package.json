@@ -12,7 +12,8 @@
     "start": "next start -H 127.0.0.1 -p 3000",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "test": "node --test \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\"",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "next": "16.4.6",
@@ -21,6 +22,7 @@
     "server-only": "0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19",
     "@types/react-dom": "^19",

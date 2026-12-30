@@ -44,8 +44,10 @@ async function TransactionList({ query }: { query: ListQuery }) {
     <>
       {/* A plain GET form, so filtering works without browser JavaScript. */}
       <form action="/transactions" className="filters">
-        <label htmlFor="account_id">Account</label>
-        <select id="account_id" name="account_id" defaultValue={query.accountId ?? ""}>
+        {/* Next.js keeps earlier pages in the document, hidden, so IDs must be
+            unique across pages. The import form also has an account_id field. */}
+        <label htmlFor="transactions-account">Account</label>
+        <select id="transactions-account" name="account_id" defaultValue={query.accountId ?? ""}>
           <option value="">All accounts</option>
           {accounts.data.map((a) => (
             <option key={a.id} value={a.id}>

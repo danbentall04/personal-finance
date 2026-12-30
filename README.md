@@ -97,6 +97,19 @@ npm.cmd run typecheck
 npm.cmd run build
 ```
 
+### Browser test
+
+One Playwright test goes through slice 1 in a real browser: it creates an account, then previews, confirms and views an import. It uses the development database, so set that up first, as described above. It starts its own API and frontend on ports 8180 and 3100, so it doesn't clash with servers you already have running. Each run adds a new synthetic account.
+
+Install Chromium for Playwright once, then build the frontend and run the test from `web/`:
+
+```powershell
+npx.cmd playwright install chromium
+npm.cmd run test:e2e
+```
+
+If it fails, `npx.cmd playwright show-trace` opens the trace listed in the output, with a screenshot of each step.
+
 CI runs all these checks and tests on every push. It also uses Go's race detector, which needs extra C tools on Windows, and checks the frontend's packages for known vulnerabilities.
 
 ## Database changes
