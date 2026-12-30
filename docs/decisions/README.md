@@ -18,6 +18,7 @@ Add a note when a choice would be costly to reverse or the reasons wouldn't be c
 | [0001](0001-csv-first.md) | Start with CSV imports | Accepted |
 | [0002](0002-store-money-as-whole-pence.md) | Store money as whole pence, GBP only | Accepted |
 | [0003](0003-store-parsed-csv-rows.md) | Store parsed CSV rows, not original files | Accepted |
+| [0004](0004-savings-as-a-category.md) | Record money moved to savings with a category | Accepted |
 
 ## Template
 

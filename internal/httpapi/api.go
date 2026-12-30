@@ -52,6 +52,8 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("POST /api/imports", a.confirmImport)
 	mux.HandleFunc("GET /api/imports", a.listImports)
 	mux.HandleFunc("GET /api/imports/{id}", a.getImport)
+	mux.HandleFunc("GET /api/transactions", a.listTransactions)
+	mux.HandleFunc("GET /api/transactions/{id}", a.getTransaction)
 
 	return protect(cfg, jsonErrors(mux))
 }

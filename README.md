@@ -4,7 +4,7 @@ A personal financial forecasting and decision engine. It uses bank transactions 
 
 See the [brief](docs/brief.md), [design](docs/design.md) and [Phase 1 plan](docs/phase-1-plan.md) for more details.
 
-**Only use synthetic data for now.** Don't import real bank data until the checks in slice 2B of the plan are finished.
+**Only use synthetic data for now.** Don't import real bank data until the checks in slice 3B of the plan are finished.
 
 ## Set up
 

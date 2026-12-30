@@ -2,8 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 
-import { getAccounts, getImport } from "@/lib/api-server";
+import { getAccounts, getImport, getTransactions } from "@/lib/api-server";
 import { formatDate } from "@/lib/imports";
+import { listSearch } from "@/lib/transactions";
+
+import { TransactionTable } from "@/app/transactions/transaction-table";
 
 export const metadata: Metadata = { title: "Import details" };
 
@@ -26,7 +29,7 @@ export default function ImportPage({ params }: PageProps<"/imports/[id]">) {
 }
 
 async function ImportDetails({ id }: { id: string }) {
-  const [result, accounts] = await Promise.all([getImport(id), getAccounts()]);
+  const [result, accounts, page] = await Promise.all([getImport(id), getAccounts(), getTransactions({ importId: id })]);
 
   if (!result.ok) {
     return result.notFound ? (
@@ -62,7 +65,26 @@ async function ImportDetails({ id }: { id: string }) {
         <dt>Saved columns</dt>
         <dd>{i.header?.join(", ")}</dd>
       </dl>
-      <p className="muted">The transactions from this import are shown in the next update.</p>
+
+      <section aria-labelledby="transactions-heading">
+        <h2 id="transactions-heading">Transactions</h2>
+        {page.ok ? (
+          <>
+            <TransactionTable transactions={page.data.transactions} />
+            {page.data.nextCursor && (
+              <p>
+                <Link href={`/transactions${listSearch({ importId: i.id, cursor: page.data.nextCursor })}`}>
+                  Older transactions from this import →
+                </Link>
+              </p>
+            )}
+          </>
+        ) : (
+          <p role="alert" className="error">
+            The transactions couldn&apos;t be loaded. Refresh the page to try again.
+          </p>
+        )}
+      </section>
     </>
   );
 }

@@ -44,7 +44,7 @@ const (
 	// the account. Confirming it returns the existing import.
 	StatusAlreadyImported Status = "already_imported"
 	// StatusOverlaps means a different file for the account covers some of
-	// the same dates. Until slice 2 adds duplicate matching, it can't be
+	// the same dates. Until slice 3 adds duplicate matching, it can't be
 	// imported.
 	StatusOverlaps Status = "overlaps"
 )

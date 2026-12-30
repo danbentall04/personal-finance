@@ -15,8 +15,9 @@ Phase 1 turns bank CSV exports into a trustworthy transaction history and a basi
 - Multiple accounts
 - CSV import with a preview, validation and deduplication
 - Normalised transactions that can be traced back to their source rows
-- Rule-based categorisation with user corrections
-- Transfers between the user's own accounts, including savings accounts that don't have imported statements
+- Categories for each payment type, rule-based categorisation and corrections for single transactions
+- Money moved to savings, recorded with a Savings category
+- Transfers between the user's own imported accounts, and credit card payments
 - A basic monthly dashboard
 
 **Not included**
@@ -24,7 +25,7 @@ Phase 1 turns bank CSV exports into a trustworthy transaction history and a basi
 - Open Banking
 - LLM features
 - Recurring payment detection, trend analysis, goals, forecasts, net worth and simulations
-- Manual savings balances and interest rates, which are added with forecasting in Phase 2
+- Savings balances and interest rates, which are added with forecasting in Phase 2
 - Background workers or scheduled jobs
 - Currency conversion
 - Public deployment. Phase 1 runs locally, and the security requirements in `CLAUDE.md` must be met before any deployment.
@@ -64,22 +65,22 @@ Go API ──► Domain logic ──► PostgreSQL
 
 | Concept | Purpose |
 | --- | --- |
-| Account | One of the user's accounts, with a name, type and currency. It's either **imported** (from statements) or **manual** (no statements, such as the user's savings accounts). Full account numbers aren't needed. |
+| Account | One of the user's imported accounts, with a name, type and currency. Full account numbers aren't needed. Savings accounts without statements aren't added as accounts. Money moved to them uses a Savings category. See [decision 0004](decisions/0004-savings-as-a-category.md). |
 | Import | Details of a saved file: account, bank profile and version, file hash, period covered and time of import |
 | Source record | An original record received from a source. For CSV, this is one parsed row and its row number. It never changes after it's saved. |
 | Transaction | A normalised transaction with a stable ID |
 | Transaction source | Links a transaction to every source record that contains it. Overlapping statements can give one transaction several sources. |
-| Category | A spending or income category |
-| Category rule | Matches transactions to a category. Can be built in or created by the user. |
+| Category | An income, spending or savings category. The user can create more. |
+| Payment type | Every transaction with exactly the same description. It's derived from transactions, not stored. The user's category for it is stored separately from rules. |
+| Category rule | Suggests a category for payment types whose description matches part of it. It's built in or created by the user. A suggestion only applies once the user accepts it. |
 | Category override | The user's category for one transaction, stored separately from derived data |
-| Transfer | Links two transactions, or marks one when the other side isn't available. A transfer to or from a manual account has one transaction and records which manual account was used. Stores whether it's suggested, confirmed or rejected. |
-| Savings transfer rule | A user-created rule that recognises transfers between an imported account and a manual savings account |
+| Transfer | Links two transactions in different imported accounts, or marks one when the other side isn't available. Stores whether it's suggested, confirmed or rejected. |
 
 The transaction fields in the brief are a starting point. In this model:
 
 - The source and its external ID belong to the source record, because a transaction can have several sources.
 - The category is worked out from overrides and rules. If it's also stored on the transaction, it must be possible to rebuild it.
-- The original description is always kept. The merchant is a cleaned-up value derived from it.
+- The original description is always kept. Payment types group transactions by their exact description, without cleaning it. **Different descriptions are never grouped automatically**, even when they're probably the same shop, such as `M&S 1234 LEEDS` and `M&S 0987 YORK`. Setting the same category on several payment types is safer than giving a transaction the wrong category.
 
 ### Raw data
 
@@ -186,20 +187,30 @@ Version the fingerprint logic. Changing it must not make existing transactions l
 
 ## Categorisation
 
-The first match in this order sets the category:
+Every category has a kind:
+
+| Kind | Used for | Default categories |
+| --- | --- | --- |
+| Income | Money earned, such as a salary | Income |
+| Spending | Money spent. Refunds in a spending category reduce it. | Bills, Groceries, Transport, Holiday, Eating out, Clothes |
+| Savings | Money moved to savings that the app doesn't import. It's neither income nor spending. | Savings |
+
+The default categories are created with the database. The user can create more of each kind, such as a second savings category for an ISA. Transfers between two imported accounts are handled separately, not as a category.
+
+Only the user's choices set a category. The first match in this order applies:
 
 1. The user's override for that transaction
-2. A user-created rule
-3. A built-in rule
-4. Uncategorised
+2. The user's category for the transaction's payment type
+3. Uncategorised
 
-- When correcting a category, the user chooses **only this transaction** or **all matching transactions**. The second option creates a rule after showing which existing transactions it would change. This is how the system learns from corrections in Phase 1.
-- Rules apply to past and future transactions, but never replace overrides.
-- Rules match the cleaned-up merchant or description. Exact matches come before partial matches, then explicit priority decides. If rules with different categories still tie, leave the transaction uncategorised for review.
-- Show why each category was chosen: an override, a specific rule or no match.
-- Rules must consider whether money is coming in or going out. A merchant match alone doesn't make an incoming payment income, as it could be a refund.
+Rules never set a category by themselves, because a pattern such as "M&S" could give a clothes purchase the Groceries category. They only **suggest** one for uncategorised payment types. See **Rules** below.
 
-Categories are either **income** or **spending**. Transfers are handled separately, not as a category.
+- **Payment types:** a separate page lists every payment type imported so far, with its number of transactions, money in, money out and category. The user sets the category for each one. It applies to past and future transactions with that exact description, in either direction, so a refund from a shop reduces that category's spending. Two payment types are never merged, so the same shop can appear several times, each with its own category.
+- **Overrides:** the user can change the category of a single transaction, for example clothes bought at a shop that's normally groceries. The override is kept when the payment type's category or other rules change, and when data is reprocessed. The user can remove it to go back to the inherited category.
+- **Rules:** user-created rules and built-in rules match part of the description, and suggest a category for payment types that don't have one. A suggestion is shown on the payment types page with the rule that made it, such as "Groceries, suggested by the M&S rule". The payment type stays uncategorised until the user accepts it, which sets the payment type's category. The user can accept one suggestion or several at once.
+- Rules consider whether money is coming in or going out, so a match alone doesn't suggest income for an incoming payment, as it could be a refund. User rules come before built-in rules, then explicit priority decides. If rules with different categories still tie, don't suggest anything.
+- **Corrections:** when correcting a category, the user chooses **only this transaction** (an override) or **every transaction of this payment type**. The second option shows which existing transactions it would change before saving.
+- Show why each category applies: an override or the payment type. For an uncategorised transaction, show any suggestion and the rule behind it.
 
 ## Transfers
 
@@ -212,13 +223,7 @@ Money moved between the user's own accounts isn't income or spending. Confirmed 
 - If the other account hasn't been imported, the user can mark one transaction as a transfer. If the other side is imported later, suggest linking the two without counting the money twice.
 - Fees aren't part of a transfer. Phase 1 doesn't support transfers where the two amounts differ, or splitting transactions.
 
-**Savings transfers:** the user's savings accounts are manual. All deposits come from the same imported current account, and all withdrawals go back to it. Nothing is paid for directly from savings. Every transfer therefore appears in the current account's statements, so one statement transaction is enough to record it. Interest is the only other expected savings activity, so there's no need to enter other activity manually. If this changes, update the design before relying on the savings figures.
-
-- The user marks the transaction as a savings transfer and chooses the savings account. Money leaving the imported account is a deposit into savings. Money returning from savings is a withdrawal, not income.
-- **Proposal:** the user can create a rule for similar transfers, so regular payments don't need confirming each time. The rule matches the imported account, direction and description, and sets the savings account. Show which existing transactions would change before saving it.
-- A rule counts as confirmation for the transactions it matches. The user can undo any match, and rules never replace the user's decision for an individual transaction. If rules point to different accounts, or there's also a possible match with an imported account, ask the user to review it.
-- Show why each transfer was recognised: the user's choice or a specific rule.
-- Don't create a second transaction in the manual account, as this could count the money twice.
+**Savings:** money moved to savings accounts that aren't imported uses a Savings category, not a transfer. See [decision 0004](decisions/0004-savings-as-a-category.md). If a savings account is imported later, money moved to it is a transfer between imported accounts instead.
 
 **Credit card payments** depend on whether the card's transactions have been imported:
 
@@ -236,11 +241,11 @@ Use one set of reporting rules throughout the app. Calculate figures from curren
 | Spending | The net amount leaving accounts through spending categories and uncategorised money out. Refunds in spending categories reduce it. It's normally shown as a positive number, but can be negative if refunds exceed purchases. |
 | Unclassified money in | Uncategorised money coming in. It's shown separately until reviewed and isn't counted as income. |
 | Total saved | Income minus spending. This already includes money moved to savings. Negative means more was spent than earned. |
-| Moved to savings | Confirmed deposits into savings minus confirmed withdrawals. Show deposits, withdrawals and the total for each savings account. Negative means more was withdrawn than deposited. |
+| Moved to savings | Money out in savings categories minus money back in from them. Show the money out, money in and total for each savings category. Negative means more was withdrawn than deposited. |
 | Left over | Total saved minus moved to savings. Negative means more was moved to savings than was saved that month, so some came from existing money. |
 | Share of income saved | Total saved divided by income. Not available if income is zero or negative. |
 
-**Savings must include transfers to savings accounts.** Show total saved split into its two parts: **total saved = moved to savings + left over**. Never add transfers to total saved, as that would count them twice.
+**Savings must include money moved to savings.** Show total saved split into its two parts: **total saved = moved to savings + left over**. Savings categories aren't spending, so never add them to total saved, as that would count them twice.
 
 | Example | Income | Spending | Total saved | Moved to savings | Left over |
 | --- | --- | --- | --- | --- | --- |
@@ -248,14 +253,14 @@ Use one set of reporting rules throughout the app. Calculate figures from curren
 | Existing money also moved | £2,000 | £1,900 | £100 | £500 | -£400 |
 
 - Total saved only covers income and spending in the included imported accounts. Left over isn't the change in the current account balance, as other transfers and unclassified money in also affect that balance.
-- Moved to savings only includes transfers between included imported accounts and savings accounts. Transfers between two savings accounts don't change it.
-- Interest paid directly into a manual savings account doesn't appear in the statements, so it isn't included in income or either savings figure. It will be reflected when the user updates the balance in Phase 2.
+- Moved to savings only includes transactions in savings categories in the included imported accounts. Moves between two savings accounts don't appear in the statements, so they don't change it.
+- Interest paid directly into a savings account doesn't appear in the statements, so it isn't included in income or either savings figure. It can be added when savings balances are tracked in Phase 2.
 - In the app, use **share of income saved** for the percentage of income saved and **interest rate** for the rate earned by a savings account. Avoid the unclear term "savings rate".
 - Refunds count in the month they're received, even if the purchase was in an earlier month.
-- Category totals must add up to total spending, including uncategorised and unitemised card spending.
+- Spending category totals must add up to total spending, including uncategorised and unitemised card spending.
 - The user can open any total to see the transactions behind it.
 
-**Incomplete data:** mark a month as incomplete if its included imported accounts don't have confirmed import coverage for the whole month, or if card spending is unitemised or only partly imported. Mark it as needing review if it has unclassified money in, uncategorised spending or unresolved transfer suggestions. Show these reasons next to the figures. Gaps between imports must not count as covered. Manual accounts don't need import coverage. The app can't know about accounts the user hasn't added, so "complete" only refers to accounts included in reports.
+**Incomplete data:** mark a month as incomplete if its included imported accounts don't have confirmed import coverage for the whole month, or if card spending is unitemised or only partly imported. Mark it as needing review if it has unclassified money in, uncategorised spending or unresolved transfer suggestions. Show these reasons next to the figures. Gaps between imports must not count as covered. The app can't know about accounts the user hasn't added, so "complete" only refers to accounts included in reports.
 
 ## API
 
@@ -266,9 +271,9 @@ These are the main operations. Decide the exact request and response formats whi
 | Accounts | Create, list and update |
 | Imports | Preview, confirm, list and view |
 | Transactions | List with filters, view source records and set or clear a category override |
-| Categories and rules | List categories; create, preview, update and delete user rules |
-| Transfers | List suggestions; confirm, reject, mark one transaction (and choose its savings account) or undo a decision |
-| Savings transfer rules | List, create, preview, update and delete |
+| Payment types | List every payment type with its totals and category, and set or clear its category |
+| Categories and rules | List and create categories; create, preview, update and delete user rules; accept suggestions |
+| Transfers | List suggestions; confirm, reject, mark one transaction or undo a decision |
 | Reports | Monthly summary, category breakdown and reasons a month is incomplete or needs review |
 
 - Return amounts as strings of whole pence with a currency code. For example, -£12.50 is `"-1250"` with `"GBP"`. The frontend formats them without converting them to a JavaScript `number`.
@@ -292,6 +297,17 @@ These are the formats built in slice 1. IDs and amounts are strings, dates are `
 - **Import:** `id`, `account_id`, `profile`, `profile_version`, `file_hash`, `first_date`, `last_date`, `row_count`, `imported_at`, and `header` for a single import.
 - **Conflict:** the usual error format with the new preview added: `{"error": {"code", "message"}, "preview": {...}}`. `import_overlaps` takes priority over `preview_changed`.
 - **Row problems:** `{"error": {"code": "invalid_file", "message", "fields": [{line, field, reason}], "total"}}`, with up to 100 problems. Reasons never include values from the file.
+
+### Transaction routes
+
+| Route | Request | Responses |
+| --- | --- | --- |
+| `GET /api/transactions` | Optional `?account_id=`, `?import_id=` and `?cursor=` | `200` with `{"transactions": [...], "next_cursor"}`. Pages have 100 transactions, newest first by date and then ID. `next_cursor` is `null` on the last page. `422` for an invalid filter or cursor. |
+| `GET /api/transactions/{id}` | | `200` with the transaction and its `sources`, or `404` |
+
+- **Transaction:** `id`, `account_id`, `date`, `description`, `amount` and `currency`.
+- **Source:** `import_id`, `line`, `header`, `cells` and `imported_at`. `cells` line up with `header`. Slice 1 always has one source, but slice 3 can have several.
+- **Cursor:** `YYYY-MM-DD_id`, the date and ID of the last transaction on the previous page. The next page starts after it, so imports added between requests don't repeat or skip transactions. Clients pass it on without reading it.
 
 Confirming locks the account with `pg_advisory_xact_lock`, then repeats every check before saving, so simultaneous confirmations for one account can't both save. The import, source records, transactions and links are saved in one database transaction.
 
@@ -339,11 +355,11 @@ Most tests should cover the rules that could produce incorrect figures. Use only
 | Profiles | Wrong headers, text encoding, invalid or ambiguous dates, and quoted commas or line breaks |
 | Deduplication | Repeated files, overlapping files, genuine repeats, changed rows, split days and simultaneous imports |
 | Imports | A failure at each stage saves nothing; changes after the preview are caught |
-| Categories | Rule order, ties and refunds; overrides are kept when rules change or data is reprocessed |
+| Categories | Payment type categories apply to past and future transactions; overrides are kept when payment types change or data is reprocessed; rules only suggest, never set, a category; rule order, ties and refunds in suggestions |
 | Local security | Missing or incorrect `Host` and `Origin` headers, sent through Next.js and directly to Go |
 | Transfers | Several possible matches, rejected matches, one-sided transfers and credit card payments with full, partial or no card history |
-| Savings | Deposits, withdrawals, several savings accounts, conflicting rules and undone matches; transfers aren't counted twice, and total saved always equals moved to savings plus left over, including when figures are negative |
-| Reports | Refunds, zero or negative income, months with gaps, manual accounts without coverage, and totals that match their transactions |
+| Savings | Money out and back in, several savings categories and overrides; savings aren't counted as spending, and total saved always equals moved to savings plus left over, including when figures are negative |
+| Reports | Refunds, zero or negative income, months with gaps, and totals that match their transactions |
 
 Use table-driven Go tests for calculations and parsing. Fuzz tests are a good fit for the money and CSV parsers. Test constraints, locking and database transactions against a real PostgreSQL database, not mocks.
 
@@ -352,13 +368,13 @@ Use table-driven Go tests for calculations and parsing. Fuzz tests are a good fi
 Each slice should include everything needed to use it, from the database to the UI. See the [Phase 1 plan](phase-1-plan.md) for the tasks and checks:
 
 1. **First import:** create an account, preview and save one synthetic CSV format, then list its transactions. Include the Next.js proxy, local security checks, source records, safe money and date handling, and repeated-file detection. Don't allow different files with overlapping dates yet. Lock the account while checking and saving, so simultaneous imports can't get around these checks.
-2. **Overlapping imports and first real bank:** add deduplication, review of possible duplicates and coverage, including protection for simultaneous imports. Then add the first real bank profile. Don't import real statements until the duplicate checks and profile are finished, storage and backups are encrypted, and restoring a backup has been tested.
-3. **Categories:** add built-in rules, overrides, user rules and explanations.
-4. **Transfers:** add suggestions, confirmation, one-sided transfers, manual savings accounts, savings transfer rules and credit card payments.
+2. **Categories:** add the default categories, creating categories, the payment types page, overrides for single transactions, rules that suggest categories for the user to accept, and explanations. This comes before real data, so categories are ready for the first real import.
+3. **Overlapping imports and first real bank:** add deduplication, review of possible duplicates and coverage, including protection for simultaneous imports. Then add the first real bank profile. Don't import real statements until the duplicate checks and profile are finished, storage and backups are encrypted, and restoring a backup has been tested.
+4. **Transfers:** add suggestions, confirmation and one-sided transfers between imported accounts, and credit card payments.
 5. **Dashboard:** add monthly figures, including the savings breakdown, plus category totals, links to transactions and data warnings.
 6. **Finish Phase 1:** add any other bank profiles, reprocessing and final checks. Reprocessing is a local command that previews changes before saving them.
 
-Test every bank profile with synthetic files that match its format. Check totals against real statements locally, without adding real data to the repo. Agree the first real bank's format before starting slice 2, as it affects deduplication.
+Test every bank profile with synthetic files that match its format. Check totals against real statements locally, without adding real data to the repo. Agree the first real bank's format before starting slice 3, as it affects deduplication.
 
 **Phase 1 is complete when** the chosen accounts can be imported from overlapping CSV files without known missing or duplicate transactions, corrections are kept when data is reprocessed, and every dashboard total matches its transactions and clearly shows when data is incomplete or needs review.
 
@@ -368,13 +384,12 @@ When a question is answered, update the relevant section and remove it from this
 
 | # | Question | Current proposal | Decide before |
 | --- | --- | --- | --- |
-| 1 | Which banks, account types and CSV formats come first? | Start with a synthetic format. The developer will choose the first real one. | Slice 2 |
-| 3 | Should monthly reports use the transaction date or posting date? | Use the transaction date if every account's export provides it. Otherwise, choose a consistent rule once the formats are known. | Slice 2 |
-| 5 | Does the fingerprint method suit the chosen banks? Do their exports include reliable IDs, pending transactions or changing descriptions? | Use the method above, but check it against the real formats | Slice 2 |
-| 6 | Which categories and built-in rules should be included at first? | Start with a small, single-level list | Slice 3 |
+| 1 | Which banks, account types and CSV formats come first? | Start with a synthetic format. The developer will choose the first real one. | Slice 3 |
+| 3 | Should monthly reports use the transaction date or posting date? | Use the transaction date if every account's export provides it. Otherwise, choose a consistent rule once the formats are known. | Slice 3 |
+| 5 | Does the fingerprint method suit the chosen banks? Do their exports include reliable IDs, pending transactions or changing descriptions? | Use the method above, but check it against the real formats | Slice 3 |
+| 6 | Which built-in rules should be included at first? | The categories are agreed (see Categorisation). Start with a few rules for common UK merchants, such as Transport for TfL. | Slice 2 |
 | 7 | How many days apart can transfer matches be? How should card payments be handled when card history is missing or partial? | For transfers between imported accounts, allow up to 3 days and confirm every match. Use the card rules above. | Slice 4 |
-| 8 | Which imported accounts should reports include? | Include all imported current and credit card accounts. Savings accounts are manual, and their transfers are included in the savings figures. | Slice 5 |
-| 11 | Should rules confirm matching savings transfers automatically? | Yes, after the user previews and creates the rule. They can undo any match. | Slice 4 |
+| 8 | Which imported accounts should reports include? | Include all imported current and credit card accounts. Money moved to savings accounts that aren't imported is in the savings categories. | Slice 5 |
 
 ## Later phases
 

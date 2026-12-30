@@ -14,7 +14,8 @@ import (
 	"github.com/danbentall04/personal-finance/internal/postgres/db"
 )
 
-// Account types. Manual savings accounts are added in slice 4.
+// Account types. Savings accounts without statements aren't accounts: money
+// moved to them uses a savings category. See decision 0004.
 const (
 	TypeCurrent    = "current"
 	TypeCreditCard = "credit_card"
