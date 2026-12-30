@@ -251,6 +251,7 @@ GRANT SELECT, INSERT ON accounts TO finance_app;
 | `IFNULL` | `COALESCE` | `COALESCE` also works in MySQL. |
 | `GROUP_CONCAT` | `string_agg` or `array_agg` | |
 | Case-insensitive comparisons by default | Case-sensitive comparisons | `'Tesco' = 'TESCO'` is false. Use `lower()` or `ILIKE` if needed. This matters when matching merchant names. |
+| `UNIQUE (name)`, which ignores case with the default collation | `CREATE UNIQUE INDEX ... ON categories (lower(name))` | **Used** in [`00006_categories.sql`](../db/migrations/00006_categories.sql). A plain `UNIQUE` in PostgreSQL would allow both `Groceries` and `groceries`. The index's name is reported as the constraint name, so [`categories.go`](../internal/categories/categories.go) can spot a duplicate. Like `validates :name, uniqueness: { case_sensitive: false }` in Rails, but the database enforces it, so two requests at once can't both succeed. |
 | Silently changes invalid values without strict mode | Rejects invalid values | For example, PostgreSQL never stores `0000-00-00` as a date. |
 | Most schema changes commit automatically | Schema changes can be inside a transaction | A failed migration doesn't leave half its changes applied. |
 | Error numbers, such as `1062` | SQLSTATE codes, such as `23505` | **Used.** `23505` means a unique constraint failed. `ErrorAttr` logs these codes. |

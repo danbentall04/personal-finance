@@ -3,6 +3,7 @@
 import "server-only";
 
 import { parseAccountList, type Account } from "./accounts";
+import { parseCategoryList, type Category } from "./categories";
 import { isId, parseImport, parseImportList, parseProfiles, type Profile, type SavedImport } from "./imports";
 import { loadSettings } from "./settings";
 import {
@@ -43,6 +44,11 @@ async function getFromApi<T>(path: string, parse: (value: unknown) => T): Promis
 /** Lists accounts. */
 export function getAccounts(): Promise<Result<Account[]>> {
   return getFromApi("/api/accounts", parseAccountList);
+}
+
+/** Lists categories, grouped by kind and sorted by name. */
+export function getCategories(): Promise<Result<Category[]>> {
+  return getFromApi("/api/categories", parseCategoryList);
 }
 
 /** Lists the supported bank formats. */

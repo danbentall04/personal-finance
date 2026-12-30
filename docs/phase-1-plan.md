@@ -2,14 +2,14 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 1 is in progress.** Checkpoints 1.1 to 1.5 are finished and merged. Checkpoint 1.6 is waiting to be merged. Checkpoint 1.7 is built and checked locally, and needs its pull request and CI. Slice 1 is planned in detail. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 2 is in progress.** Slice 1 is finished and merged. Slice 2 was planned in detail and confirmed on 2026-12-30. Checkpoint 2.1 (categories) is built and checked locally on `phase-1/categories`, and needs the developer's browser check, its pull request and CI. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
 | Slice | Result | Size | Branch |
 | --- | --- | --- | --- |
 | 1. First import | Import a synthetic CSV and view its transactions | Large | `phase-1/first-import` (1.1), `phase-1/accounts` (1.2), `phase-1/csv-parsing` (1.3), `phase-1/import-preview` (1.4), then one branch per checkpoint |
-| 2. Categories | Set a category for each payment type, and override single transactions | Medium | `phase-1/categories` |
+| 2. Categories | Set a category for each payment type, and override single transactions | Medium | `phase-1/categories` (2.1), then one branch per checkpoint |
 | 3. Overlapping imports | Safely import overlapping files, then add the first real bank format | Large | `phase-1/overlapping-imports`, then `phase-1/first-bank` |
 | 4. Transfers | Track money moved between imported accounts, and credit card payments | Medium, depending on accounts | `phase-1/transfers` |
 | 5. Dashboard | View monthly figures and data warnings | Medium | `phase-1/dashboard` |
@@ -296,7 +296,7 @@ The developer confirmed these choices on 2026-12-06:
 - [x] Add one automated browser test that creates an account, then previews and confirms an import and views its transactions. See [`first-import.spec.ts`](../web/e2e/first-import.spec.ts).
 - [x] Check the local ports, request checks, logs and database permissions. Every port listens only on `127.0.0.1`. A wrong `Host`, or a missing or wrong `Origin` on requests that change data, returns `403` through Next.js and directly from Go, and Go sends no CORS headers. The API and PostgreSQL logs contain no values from files or requests. `finance_app` only has `SELECT` and `INSERT` on its five tables, owns nothing and isn't a superuser.
 - [x] Start from an empty database and follow the setup instructions exactly as written. Checked on 2026-12-06 with a fresh clone, after `docker compose down -v`. Every step worked as written. `next dev` logs a validation message for the home page's `redirect()`, but the redirect works, and slice 5 replaces that page with the dashboard.
-- [ ] Update the docs, review the full set of changes, then open a pull request.
+- [x] Update the docs, review the full set of changes, then open a pull request. Merged in #10 on 2026-12-30, after moving to Go 1.27.5 to fix three standard library vulnerabilities found by `govulncheck`.
 
 **Slice 1 is done when:** all its checks pass and a new checkout works using only the documented commands. **Don't import real data yet.** Until real data is imported in slice 3, the development database only contains synthetic data and can be reset.
 
@@ -309,21 +309,86 @@ The developer asked for these on 2026-12-06:
 | Choice | Reason |
 | --- | --- |
 | A **payment type** is every transaction with exactly the same description. Different descriptions are never grouped automatically. | It's safer to set the same category on several payment types than to give a transaction the wrong category. |
-| A separate **payment types** page lists every payment type imported so far, and sets the category for each one | Categorises past and future transactions together. Setting it is stored as a user rule for that exact description. |
+| A separate **payment types** page lists every payment type imported so far, and sets the category for each one | Categorises past and future transactions together. Setting it stores the user's category for that exact description, separately from rules. |
 | The user can **override** the category for a single transaction, such as clothes bought at a shop that's normally groceries | The override always wins, and is kept when the payment type's category changes. |
 | Default categories: **Income** (income), **Bills, Groceries, Transport, Holiday, Eating out, Clothes** (spending) and **Savings** (savings). The user can create more. | Savings is its own kind, so money moved to savings isn't spending. See [decision 0004](decisions/0004-savings-as-a-category.md). |
 | Keep the design's built-in rules and partial-match user rules, but they only **suggest** a category for uncategorised payment types. The user accepts each suggestion, or several at once. | A pattern such as "M&S" could mislabel a clothes purchase. Only the user's choices set categories. |
 
-**Before starting:** answer question 6 (which built-in rules), and decide whether to work out categories each time or save the results. The current suggestion is to save each result and its reason in a separate table that can be rebuilt, which makes filtering and the payment types page simpler.
+The developer confirmed these on 2026-12-30:
 
-- [ ] Add categories with a name and kind (`income`, `spending` or `savings`), created with the defaults above. Add a page to list and create categories.
-- [ ] Add the payment types page: every distinct description, with its number of transactions, money in, money out, current category and why it was chosen. Set or clear its category from the page.
-- [ ] Let the user override or clear the category on the transaction details page. Show the inherited category and why it applies.
-- [ ] Add built-in rules and partial-match user rules that suggest categories for uncategorised payment types, using the order, money direction and tie rules in the design. Show which payment types a rule would suggest for before saving it. Accept one suggestion or several at once.
-- [ ] Show each transaction's category in the transaction list, and add filters for category and uncategorised transactions.
-- [ ] Update categories after each import. If this fails, keep the import, show that categories are out of date and let the user try again.
+| Choice | Reason |
+| --- | --- |
+| Start with a small list of built-in rules that only match money going out, such as TfL and Trainline for Transport and the large supermarkets for Groceries. Leave out shops that sell several kinds of things, such as M&S, and don't add built-in income rules. | Rules only suggest, so a short list is cheap to extend. An incoming payment that matches a shop could be a refund, not income. |
+| Work out each transaction's category when it's read, as the override or else the payment type's category, using a SQL join. Don't save the results. Work out suggestions in Go when the payment types page loads. | Since rules only suggest, the category comes from just two saved choices. A join can't be out of date, so there's nothing to rebuild after an import. |
+| One branch and pull request per checkpoint, as in slice 1 | Keeps each pull request small enough to review |
+| A rule's money direction is compared with the payment type's **net** amount. A net of zero gets no suggestion. | A shop with one refund still gets its spending suggestion, and a refund on its own doesn't |
+| No explicit rule priority. User rules beat built-in rules, and if matching rules in the same group disagree, nothing is suggested. | Simpler. Add a priority if real data shows it's needed. |
+| Rules match part of the description, ignoring case. User rules choose money in or money out. Payment types still group exact descriptions, including case. | Rules only suggest, so a looser match is safe |
+| No renaming or deleting categories, and no editing rules. A rule can be deleted and created again. | Avoids deciding what happens to transactions in a deleted category before it's needed |
+| The payment types page lists uncategorised payment types first, then the most transactions first, without pagination | Check the number of payment types after the first real import, as in the risks below |
 
-**Done when:** every payment type imported so far can be given a category from one page, and new imports with that description inherit it. Overrides win over every rule and are kept when the payment type changes. Rules never set a category without the user accepting it. Rebuilding categories always gives the same result, and incoming refunds aren't suggested as income just because the description matches.
+### Data and code
+
+| Table | Holds | `finance_app` permissions |
+| --- | --- | --- |
+| `categories` | `name` (unique, ignoring case), `kind` (`income`, `spending` or `savings`). The migration adds the defaults. | `SELECT`, `INSERT` |
+| `payment_type_categories` | The category for an exact `description` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `category_overrides` | The category for one `transaction_id` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` |
+| `category_rules` | User rules: `pattern`, `direction` (`in` or `out`) and `category_id` | `SELECT`, `INSERT`, `DELETE` |
+
+These are the first tables where the app can update or delete rows. They only hold the user's choices, never imported data.
+
+- A new `internal/categories` package holds categories, payment types, overrides and user rules. Built-in rules are a Go slice in `builtin.go`. Suggestions are a pure function in `suggest.go`, tested without a database.
+- Transaction queries join `category_overrides` and `payment_type_categories`, and return the category and its reason (`override`, `payment_type` or none).
+- Payment types are named in request bodies, not URLs, because a description can contain any characters.
+
+### 2.1 Categories
+
+**Branch:** `phase-1/categories`, from `main`.
+
+- [x] Add the `categories` table with the default categories. See [`00006_categories.sql`](../db/migrations/00006_categories.sql).
+- [x] Add `GET /api/categories`, and `POST /api/categories` with `{name, kind}`. A duplicate name, ignoring case, returns `409` with the code `category_exists` and an error for the `name` field.
+- [ ] Add a `/categories` page that lists categories by kind and creates new ones, and add it to the navigation. Built, and checked through Next.js on ports 8180 and 3100: the page lists the defaults and a new category, and a duplicate is refused. Waiting for the developer's browser check of the form.
+- [x] Tests: the defaults exist, names are unique ignoring case, invalid kinds are rejected and `finance_app` has only the permissions above. See [`categories_test.go`](../internal/categories/categories_test.go) and [`internal/httpapi/categories_test.go`](../internal/httpapi/categories_test.go).
+
+### 2.2 Payment types
+
+**Branch:** `phase-1/payment-types`, from `main` after 2.1 is merged.
+
+- [ ] Add the `payment_type_categories` table.
+- [ ] Add `GET /api/payment-types`: each description with its number of transactions, money in, money out, currency and category.
+- [ ] Add `POST /api/payment-types/categories` with `{"changes": [{description, category_id or null}]}`, saved in one database transaction. `null` clears the category.
+- [ ] Add the category and its reason to the transaction routes, and a `?category=` filter that takes a category ID or `uncategorised`.
+- [ ] Add a `/payment-types` page to set or clear each category, and show the category in the transaction list, with a filter.
+- [ ] Tests: the category applies to past transactions and to a later import with the same description. Descriptions that differ only in case or spacing aren't grouped. Totals match their transactions.
+
+### 2.3 Overrides
+
+**Branch:** `phase-1/overrides`, from `main` after 2.2 is merged.
+
+- [ ] Add the `category_overrides` table, and `PUT` and `DELETE /api/transactions/{id}/category`.
+- [ ] On the transaction details page, show the category and why it applies. Let the user change it for **only this transaction** or **every transaction of this payment type**. The second option shows how many transactions it would change, leaving out those with overrides. Let the user remove an override.
+- [ ] Tests: an override wins over the payment type's category, and is kept when that category changes or is cleared. Removing it goes back to the payment type's category.
+
+### 2.4 Rules and suggestions
+
+**Branch:** `phase-1/rules`, from `main` after 2.3 is merged.
+
+- [ ] Add the built-in rules in Go, and the `category_rules` table for user rules.
+- [ ] Work out suggestions for uncategorised payment types, using the direction, order and tie rules above, and add them to `GET /api/payment-types` with the rule that made each one.
+- [ ] Add `GET /api/category-rules`, `POST /api/category-rules/preview`, `POST /api/category-rules` and `DELETE /api/category-rules/{id}`. The preview lists the payment types the rule would suggest for.
+- [ ] Add a `/rules` page to list, preview, create and delete user rules. On the payment types page, accept one suggestion or several at once.
+- [ ] Tests, table-driven: matching ignores case, net direction, net zero, refunds, user rules before built-in rules, disagreeing rules, and the same input always gives the same suggestions. Rules never set a category.
+
+### 2.5 Finish the slice
+
+**Branch:** `phase-1/finish-slice-2`, from `main` after 2.4 is merged.
+
+- [ ] Extend the browser test: set a payment type's category, override one transaction, then check the transaction list and its filter.
+- [ ] Check the new routes' `Origin` checks, logs and database permissions, as in 1.7.
+- [ ] Update the docs, review the full set of changes, then open a pull request.
+
+**Done when:** every payment type imported so far can be given a category from one page, and new imports with that description inherit it. Overrides win over every rule and are kept when the payment type changes. Rules never set a category without the user accepting it. The same data always gives the same categories and suggestions, and incoming refunds aren't suggested as income just because the description matches.
 
 ## Slice 3: Overlapping imports and first real bank
 
@@ -406,7 +471,7 @@ Only needed if payments to a credit card appear in an imported account, even if 
 | Before | Decide or provide |
 | --- | --- |
 | Slice 1 | Nothing. A–H are confirmed. |
-| Slice 2 | Built-in rules and how results are stored (question 6). The categories are agreed. |
+| Slice 2 | Nothing. The detailed plan was confirmed on 2026-12-30. |
 | Slice 3 | First bank's CSV format, reporting date and duplicate matching (questions 1, 3 and 5) |
 | Slice 4 | Accounts to import, transfer matching and card payments (question 7) |
 | Slice 5 | Accounts included in reports (question 8), monthly definitions and percentage rounding |

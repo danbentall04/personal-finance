@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 1 (first import) is in progress.** Checkpoints 1.1 (project foundations) to 1.5 (confirm and save) are finished and merged. Checkpoint 1.6 (transactions) is on the `phase-1/transactions` branch, waiting to be merged. Checkpoint 1.7 (finish the slice) is built on `phase-1/finish-slice-1`, which is stacked on 1.6, and needs its pull request and CI. The plan now has categories as slice 2, before real data. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 2 (categories) is in progress.** Slice 1 (first import) is finished and merged. Slice 2 is planned in detail, with one branch per checkpoint. Checkpoint 2.1 (categories) is built on `phase-1/categories`, and needs the developer's browser check, its pull request and CI. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 
