@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/danbentall04/personal-finance/internal/categories"
 	"github.com/danbentall04/personal-finance/internal/config"
 	"github.com/danbentall04/personal-finance/internal/httpapi"
 	"github.com/danbentall04/personal-finance/internal/imports"
@@ -64,6 +65,7 @@ func run(ctx context.Context, logger *slog.Logger) error {
 			Health:         db.New(pool),
 			Ledger:         ledger.New(pool),
 			Importer:       imports.NewImporter(pool, logger),
+			Categories:     categories.New(pool),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,

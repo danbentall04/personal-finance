@@ -8,7 +8,7 @@ Single-user and UK-focused. This is a learning project with real utility, not a 
 
 ## Status
 
-**Slice 2 (categories) is in progress.** Slice 1 (first import) is finished and merged. Slice 2 is planned in detail, with one branch per checkpoint. Checkpoint 2.1 (categories) is next, on `phase-1/categories`. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
+**Slice 2 (categories) is in progress.** Slice 1 (first import) is finished and merged. Slice 2 is planned in detail, with one branch per checkpoint. Checkpoint 2.1 (categories) is built on `phase-1/categories`, and needs the developer's browser check, its pull request and CI. See the [Phase 1 plan](docs/phase-1-plan.md). Keep this section and the commands below up to date.
 
 ## Commands
 

@@ -18,6 +18,13 @@ type Account struct {
 	CreatedAt time.Time
 }
 
+type Category struct {
+	ID        int64
+	Name      string
+	Kind      string
+	CreatedAt time.Time
+}
+
 type Import struct {
 	ID             int64
 	AccountID      int64

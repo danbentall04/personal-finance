@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/danbentall04/personal-finance/internal/categories"
 	"github.com/danbentall04/personal-finance/internal/imports"
 	"github.com/danbentall04/personal-finance/internal/ledger"
 	"github.com/danbentall04/personal-finance/internal/postgres"
@@ -30,18 +31,26 @@ type Config struct {
 	Health         healthChecker
 	Ledger         *ledger.Ledger
 	Importer       *imports.Importer
+	Categories     *categories.Categories
 }
 
 type api struct {
-	logger   *slog.Logger
-	health   healthChecker
-	ledger   *ledger.Ledger
-	importer *imports.Importer
+	logger     *slog.Logger
+	health     healthChecker
+	ledger     *ledger.Ledger
+	importer   *imports.Importer
+	categories *categories.Categories
 }
 
 // New returns the API's HTTP handler.
 func New(cfg Config) http.Handler {
-	a := &api{logger: cfg.Logger, health: cfg.Health, ledger: cfg.Ledger, importer: cfg.Importer}
+	a := &api{
+		logger:     cfg.Logger,
+		health:     cfg.Health,
+		ledger:     cfg.Ledger,
+		importer:   cfg.Importer,
+		categories: cfg.Categories,
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", a.getHealth)
@@ -54,6 +63,8 @@ func New(cfg Config) http.Handler {
 	mux.HandleFunc("GET /api/imports/{id}", a.getImport)
 	mux.HandleFunc("GET /api/transactions", a.listTransactions)
 	mux.HandleFunc("GET /api/transactions/{id}", a.getTransaction)
+	mux.HandleFunc("GET /api/categories", a.listCategories)
+	mux.HandleFunc("POST /api/categories", a.createCategory)
 
 	return protect(cfg, jsonErrors(mux))
 }

@@ -2,7 +2,7 @@
 
 The order of work for Phase 1 and how to tell when each part is finished. [design.md](design.md) defines how features behave. If this plan conflicts with it, follow the design and fix the plan.
 
-**Status: slice 2 is in progress.** Slice 1 is finished and merged. Slice 2 was planned in detail and confirmed on 2026-12-30. Checkpoint 2.1 (categories) is next. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
+**Status: slice 2 is in progress.** Slice 1 is finished and merged. Slice 2 was planned in detail and confirmed on 2026-12-30. Checkpoint 2.1 (categories) is built and checked locally on `phase-1/categories`, and needs the developer's browser check, its pull request and CI. Categories moved ahead of overlapping imports and real data on 2026-12-06, so categories are ready for the first real import. Later slices are only outlined, because what we learn along the way will change them. Plan each one in detail before starting it.
 
 ## Overview
 
@@ -346,10 +346,10 @@ These are the first tables where the app can update or delete rows. They only ho
 
 **Branch:** `phase-1/categories`, from `main`.
 
-- [ ] Add the `categories` table with the default categories.
-- [ ] Add `GET /api/categories`, and `POST /api/categories` with `{name, kind}`. A duplicate name, ignoring case, returns `409`.
-- [ ] Add a `/categories` page that lists categories by kind and creates new ones, and add it to the navigation.
-- [ ] Tests: the defaults exist, names are unique ignoring case, invalid kinds are rejected and `finance_app` has only the permissions above.
+- [x] Add the `categories` table with the default categories. See [`00006_categories.sql`](../db/migrations/00006_categories.sql).
+- [x] Add `GET /api/categories`, and `POST /api/categories` with `{name, kind}`. A duplicate name, ignoring case, returns `409` with the code `category_exists` and an error for the `name` field.
+- [ ] Add a `/categories` page that lists categories by kind and creates new ones, and add it to the navigation. Built, and checked through Next.js on ports 8180 and 3100: the page lists the defaults and a new category, and a duplicate is refused. Waiting for the developer's browser check of the form.
+- [x] Tests: the defaults exist, names are unique ignoring case, invalid kinds are rejected and `finance_app` has only the permissions above. See [`categories_test.go`](../internal/categories/categories_test.go) and [`internal/httpapi/categories_test.go`](../internal/httpapi/categories_test.go).
 
 ### 2.2 Payment types
 

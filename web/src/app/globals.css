@@ -227,3 +227,13 @@ button:disabled {
   margin: 0;
   min-height: 1.5em;
 }
+
+/* A short list shown on one line, such as the categories of one kind. */
+.inline-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

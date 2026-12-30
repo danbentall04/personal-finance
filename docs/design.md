@@ -316,6 +316,15 @@ These are the formats built in slice 1. IDs and amounts are strings, dates are `
 
 Confirming locks the account with `pg_advisory_xact_lock`, then repeats every check before saving, so simultaneous confirmations for one account can't both save. The import, source records, transactions and links are saved in one database transaction.
 
+### Category routes
+
+Built in slice 2. Later checkpoints add the payment type, override and rule routes.
+
+| Route | Request | Responses |
+| --- | --- | --- |
+| `GET /api/categories` | | `200` with `{"categories": [{id, name, kind, created_at}]}`, grouped by kind in the order `income`, `spending`, `savings`, then sorted by name ignoring case |
+| `POST /api/categories` | JSON `{name, kind}`. The name is trimmed and can have up to 50 characters. | `201` with the category. `422` with `invalid_input`. `409` with `category_exists`, and an error for the `name` field, if the name is already used, ignoring case. |
+
 ## Security in Phase 1
 
 The rules in `CLAUDE.md` always apply. Phase 1 also needs to:
